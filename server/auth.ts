@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { storage } from "./storage";
 import type { Request, Response, NextFunction } from "express";
 import { randomBytes } from "crypto";
+import type { UserRole } from "@shared/schema";
 
 export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, 12);
@@ -27,7 +28,7 @@ export async function authenticateUser(req: Request, res: Response, next: NextFu
       return res.status(401).json({ error: "Session not found" });
     }
 
-    if (new Date() > session.expiresAt) {
+    if (new Date() > new Date(session.expiresAt)) {
       await storage.deleteSession(sessionId);
       return res.status(401).json({ error: "Session expired" });
     }
@@ -46,14 +47,18 @@ export async function authenticateUser(req: Request, res: Response, next: NextFu
   }
 }
 
-export function requireRole(role: "admin" | "editor") {
+export function requireRole(...allowedRoles: UserRole[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     const user = (req as any).user;
     if (!user) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    if (role === "admin" && user.role !== "admin") {
-      return res.status(403).json({ error: "Admin access required" });
+    if (!allowedRoles.includes(user.role)) {
+      return res.status(403).json({
+        error: allowedRoles.includes("admin") && allowedRoles.length === 1
+          ? "Managing Editor (Admin) access required"
+          : "Newsroom staff access required",
+      });
     }
     next();
   };
@@ -65,7 +70,7 @@ export async function optionalAuth(req: Request, res: Response, next: NextFuncti
     if (!sessionId) return next();
 
     const session = await storage.getSession(sessionId);
-    if (!session || new Date() > session.expiresAt) return next();
+    if (!session || new Date() > new Date(session.expiresAt)) return next();
 
     const user = await storage.getUser(session.userId);
     if (user && user.status === "active") {

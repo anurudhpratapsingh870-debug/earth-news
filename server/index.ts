@@ -9,74 +9,58 @@ import cookieParser from "cookie-parser";
 const app = express();
 app.use(cookieParser());
 
-// CORS Middleware for split deployment (Vercel Frontend + Railway Backend)
+// Strict CORS allowlist (no wildcard credentialed domains)
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   const allowedOrigins = [
     process.env.CORS_ORIGIN,
-    "http://localhost:5000",
+    process.env.APP_URL,
     "http://localhost:3000",
-    "http://localhost:5173"
+    "http://localhost:5000",
+    "http://localhost:5173",
   ].filter(Boolean);
 
-  if (origin && (allowedOrigins.includes(origin) || origin.endsWith(".vercel.app"))) {
+  if (origin && allowedOrigins.includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With");
     res.setHeader("Access-Control-Allow-Credentials", "true");
   }
 
-  if (req.method === "OPTIONS") {
-    return res.sendStatus(200);
-  }
+  if (req.method === "OPTIONS") return res.sendStatus(200);
   next();
 });
 
-declare module 'http' {
+declare module "http" {
   interface IncomingMessage {
-    rawBody: unknown
+    rawBody: unknown;
   }
 }
-app.use(express.json({
-  verify: (req, _res, buf) => {
-    req.rawBody = buf;
-  }
-}));
+
+app.use(
+  express.json({
+    limit: "2mb",
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: false }));
 
 app.use((req, res, next) => {
   const start = Date.now();
-  const path = req.path;
-  let capturedJsonResponse: Record<string, any> | undefined = undefined;
-
-  const originalResJson = res.json;
-  res.json = function (bodyJson, ...args) {
-    capturedJsonResponse = bodyJson;
-    return originalResJson.apply(res, [bodyJson, ...args]);
-  };
-
+  const reqPath = req.path;
   res.on("finish", () => {
     const duration = Date.now() - start;
-    if (path.startsWith("/api")) {
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
-      }
-
-      if (logLine.length > 80) {
-        logLine = logLine.slice(0, 79) + "…";
-      }
-
-      log(logLine);
+    if (reqPath.startsWith("/api")) {
+      log(`${req.method} ${reqPath} ${res.statusCode} in ${duration}ms`);
     }
   });
-
   next();
 });
 
 (async () => {
   const server = await registerRoutes(app);
-  
   await seedDatabase();
   startAutoFetch();
 
@@ -84,27 +68,30 @@ app.use((req, res, next) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
     console.error("Unhandled error:", err);
-    res.status(status).json({ message });
+    res.status(status).json({ error: message });
   });
 
-  // importantly only setup vite in development and after
-  // setting up all the other routes so the catch-all route
-  // doesn't interfere with the other routes
-  if (app.get("env") === "development") {
+  if (process.env.NODE_ENV !== "production") {
     await setupVite(app, server);
   } else {
     serveStatic(app);
   }
 
-  // ALWAYS serve the app on the port specified in the environment variable PORT
-  // Other ports are firewalled. Default to 5000 if not specified.
-  // this serves both the API and the client.
-  // It is the only port that is not firewalled.
-  const port = parseInt(process.env.PORT || '5000', 10);
-  server.listen({
-    port,
-    host: "0.0.0.0",
-  }, () => {
-    log(`serving on port ${port}`);
+  const port = parseInt(
+    process.env.APP_PORT ||
+      process.env.DEFAULT_APP_PORT ||
+      (process.env.PORT && process.env.PORT !== "8080" ? process.env.PORT : "3000"),
+    10
+  );
+
+  server.on("error", (err: any) => {
+    log(`Server error: ${err.message}`, "express");
   });
-})();
+
+  server.listen({ port, host: "0.0.0.0" }, () => {
+    log(`Le Témoin serving on port ${port}`);
+  });
+})().catch((err) => {
+  console.error("Fatal startup error:", err);
+  process.exit(1);
+});

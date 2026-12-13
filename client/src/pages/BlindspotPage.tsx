@@ -1,130 +1,262 @@
+import { useState, useMemo } from "react";
+import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { MainNav } from "@/components/MainNav";
 import { NewsFooter } from "@/components/NewsFooter";
-import { StoryCard } from "@/components/StoryCard";
-import { BiasChip } from "@/components/BiasBar";
+import { BiasBar, BiasChip, PublisherAvatar } from "@/components/BiasBar";
+import { formatSourceCount, parseDateSafe } from "@shared/editorial-utils";
+import type { BlindspotStory } from "@shared/schema";
+import { formatDistanceToNow } from "date-fns";
+import { EyeOff, ArrowRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { type ArticleWithDetails } from "@shared/schema";
-import { Eye, AlertCircle } from "lucide-react";
 
-function SkeletonCard() {
+function BlindspotCard({ story }: { story: BlindspotStory }) {
+  const pubDate = parseDateSafe(story.publishedAt ?? story.createdAt);
+  const timeAgo = pubDate ? formatDistanceToNow(pubDate, { addSuffix: true }) : "Recently";
+  const category = story.categories?.[0]?.name || "World";
+  const missedLabel =
+    story.blindspotSide === "missed_by_left"
+      ? "Under-covered by Left"
+      : "Under-covered by Right";
+  const accentBorder =
+    story.blindspotSide === "missed_by_left"
+      ? "border-t-[hsl(var(--bias-right))]"
+      : "border-t-[hsl(var(--bias-left))]";
+
   return (
-    <div className="bg-card border border-card-border rounded overflow-hidden">
-      <Skeleton className="aspect-video w-full" />
-      <div className="p-3 space-y-2">
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-4/5" />
-        <Skeleton className="h-1.5 w-full rounded-full" />
+    <article
+      className={`border border-border border-t-2 ${accentBorder} bg-card rounded-[2px] overflow-hidden hover:border-foreground/30 transition-colors flex flex-col`}
+    >
+      {story.heroImageUrl && (
+        <Link href={`/article/${story.id}`} className="block aspect-[16/9] overflow-hidden bg-muted border-b border-border">
+          <img
+            src={story.heroImageUrl}
+            alt={story.title}
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
+        </Link>
+      )}
+      <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-sans uppercase tracking-[0.12em]">
+            <span className="font-bold text-primary">{category}</span>
+            <span className="px-2 py-0.5 bg-muted text-foreground font-semibold rounded-[2px]">
+              {missedLabel}
+            </span>
+          </div>
+
+          <Link href={`/article/${story.id}`} className="block group space-y-1.5">
+            <h3 className="font-display text-xl font-bold leading-snug text-foreground group-hover:text-primary transition-colors">
+              {story.title}
+            </h3>
+            <p className="text-sm font-reading text-muted-foreground line-clamp-3">
+              {story.excerpt}
+            </p>
+          </Link>
+        </div>
+
+        <div className="space-y-3 pt-3 border-t border-border/70">
+          <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2">
+              <PublisherAvatar name={story.publisher?.name || "LT"} bias={story.bias} size="xs" />
+              <span className="font-semibold text-foreground">{story.publisher?.name}</span>
+              <BiasChip bias={story.bias} size="xs" />
+            </div>
+            <span className="font-mono-tabular text-[11px] text-muted-foreground">
+              {formatSourceCount(story.clusterBias.total)} · {timeAgo}
+            </span>
+          </div>
+
+          <BiasBar
+            leftPercent={story.clusterBias.leftPercent}
+            centerPercent={story.clusterBias.centerPercent}
+            rightPercent={story.clusterBias.rightPercent}
+            height="md"
+            showLabels
+          />
+        </div>
       </div>
-    </div>
+    </article>
   );
 }
 
 export default function BlindspotPage() {
-  const { data: leftData, isLoading: loadingLeft } = useQuery({
-    queryKey: ["/api/articles", { bias: "left", limit: 6 }],
-    queryFn: () => api.articles.list({ bias: "left", limit: 6 }),
-  });
-  const { data: rightData, isLoading: loadingRight } = useQuery({
-    queryKey: ["/api/articles", { bias: "right", limit: 6 }],
-    queryFn: () => api.articles.list({ bias: "right", limit: 6 }),
+  const [selectedDesk, setSelectedDesk] = useState("");
+  const [tab, setTab] = useState<"all" | "missed_by_left" | "missed_by_right">("all");
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["blindspot"],
+    queryFn: () => api.blindspot(),
   });
 
-  const leftArticles: ArticleWithDetails[] = leftData?.articles ?? [];
-  const rightArticles: ArticleWithDetails[] = rightData?.articles ?? [];
+  const { data: categories = [] } = useQuery({
+    queryKey: ["categories"],
+    queryFn: () => api.categories.list(),
+  });
+
+  const filterByDesk = (items: BlindspotStory[]) => {
+    if (!selectedDesk) return items;
+    return items.filter((s) =>
+      s.categories?.some((c) => c.slug === selectedDesk || c.id === selectedDesk)
+    );
+  };
+
+  const missedByLeft = useMemo(() => filterByDesk(data?.missedByLeft ?? []), [data, selectedDesk]);
+  const missedByRight = useMemo(() => filterByDesk(data?.missedByRight ?? []), [data, selectedDesk]);
 
   return (
-    <div className="min-h-screen bg-background">
-      <MainNav onSearch={() => {}} searchQuery="" />
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <MainNav />
 
-      <div className="max-w-[1400px] mx-auto px-4 py-8">
+      <main className="flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 pt-8 pb-14">
         {/* Header */}
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-8 h-8 rounded-full bg-zinc-900 dark:bg-zinc-100 flex items-center justify-center">
-              <Eye className="w-4 h-4 text-white dark:text-zinc-900" />
-            </div>
-            <h1 className="text-2xl font-bold">Blindspot</h1>
+        <header className="broadsheet-double-rule mb-8 pb-5 border-b border-border flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-2">
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-mono-tabular uppercase tracking-[0.16em] text-primary">
+              <EyeOff className="w-3.5 h-3.5" /> Cluster Skew Detection
+            </p>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.02em]">
+              Angles Morts
+            </h1>
+            <p className="font-reading text-base text-muted-foreground max-w-2xl">
+              Multi-source stories receiving disproportionate attention on one side of the political
+              spectrum (≥65% majority) while going largely unreported on the other (≤15%).
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
-            The Blindspot identifies stories that are disproportionately covered by one side of the political spectrum.
-            These are stories that left-leaning sources may be missing from right-leaning coverage, and vice versa —
-            helping you see what you might be missing based on your media diet.
-          </p>
+          <Link
+            href="/methodology"
+            className="text-xs font-semibold uppercase tracking-wider text-primary hover:underline inline-flex items-center gap-1 shrink-0"
+          >
+            Inspect Threshold Formula <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </header>
+
+        {/* Filter Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
+          <div className="flex items-center border border-border rounded-[2px] bg-card overflow-hidden">
+            {(
+              [
+                { id: "all", label: `All (${missedByLeft.length + missedByRight.length})` },
+                { id: "missed_by_left", label: `Missed by Left (${missedByLeft.length})` },
+                { id: "missed_by_right", label: `Missed by Right (${missedByRight.length})` },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  tab === t.id
+                    ? "bg-foreground text-background"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedDesk("")}
+              className={`px-2.5 py-1 text-xs rounded-[2px] border ${
+                !selectedDesk
+                  ? "bg-foreground text-background border-foreground font-semibold"
+                  : "border-border text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              All Desks
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedDesk(selectedDesk === cat.slug ? "" : cat.slug)}
+                className={`px-2.5 py-1 text-xs rounded-[2px] border ${
+                  selectedDesk === cat.slug
+                    ? "bg-primary text-primary-foreground border-primary font-semibold"
+                    : "border-border text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {cat.name}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Info banner */}
-        <div className="border border-amber-200 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20 rounded p-3 mb-6 flex gap-3 items-start">
-          <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
-          <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-            <span className="font-bold">Note:</span> Stories in this demo are seeded with sample data. In a fully deployed version,
-            real blindspot detection uses clustering algorithms to find stories covered predominantly by one political side.
-          </p>
-        </div>
+        {isLoading ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            {[1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-80 w-full rounded-sm" />
+            ))}
+          </div>
+        ) : (
+          <div
+            className={`grid grid-cols-1 ${
+              tab === "all" ? "lg:grid-cols-2" : "lg:grid-cols-1 max-w-3xl"
+            } gap-10`}
+          >
+            {(tab === "all" || tab === "missed_by_left") && (
+              <section aria-label="Stories missed by Left outlets" className="space-y-5">
+                <div className="pb-3 border-b-2 border-[hsl(var(--bias-right))] flex items-baseline justify-between">
+                  <div>
+                    <h2 className="font-display text-2xl font-bold">Missed by Left</h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Covered predominantly by Right-leaning outlets; sparse Left pickup
+                    </p>
+                  </div>
+                  <span className="font-mono-tabular text-xs font-bold bias-right-text">
+                    {missedByLeft.length} {missedByLeft.length === 1 ? "cluster" : "clusters"}
+                  </span>
+                </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          {/* Left Blindspot */}
-          <div>
-            <div className="flex items-center gap-3 mb-4 pb-3 border-b">
-              <BiasChip bias="left" />
-              <div>
-                <h2 className="text-sm font-bold">Left Blindspot</h2>
-                <p className="text-xs text-muted-foreground">Stories mostly covered by left-leaning sources</p>
-              </div>
-              <span className="ml-auto text-xs font-bold text-muted-foreground">
-                {leftArticles.length} stories
-              </span>
-            </div>
-            {loadingLeft ? (
-              <div className="grid grid-cols-1 gap-4">
-                {[...Array(3)].map((_, i) => <SkeletonCard key={i} />)}
-              </div>
-            ) : leftArticles.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground">
-                <Eye className="w-8 h-8 mx-auto mb-3 opacity-30" />
-                <p className="text-sm">No left-leaning stories found</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4">
-                {leftArticles.map((a) => (
-                  <StoryCard key={a.id} article={a} variant="standard" />
-                ))}
-              </div>
+                {missedByLeft.length === 0 ? (
+                  <div className="p-8 border border-border bg-card rounded-[2px] text-center text-sm text-muted-foreground">
+                    No active clusters currently meet the Missed by Left skew threshold for this desk.
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {missedByLeft.map((story) => (
+                      <BlindspotCard key={story.id} story={story} />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {(tab === "all" || tab === "missed_by_right") && (
+              <section aria-label="Stories missed by Right outlets" className="space-y-5">
+                <div className="pb-3 border-b-2 border-[hsl(var(--bias-left))] flex items-baseline justify-between">
+                  <div>
+                    <h2 className="font-display text-2xl font-bold">Missed by Right</h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Covered predominantly by Left-leaning outlets; sparse Right pickup
+                    </p>
+                  </div>
+                  <span className="font-mono-tabular text-xs font-bold bias-left-text">
+                    {missedByRight.length} {missedByRight.length === 1 ? "cluster" : "clusters"}
+                  </span>
+                </div>
+
+                {missedByRight.length === 0 ? (
+                  <div className="p-8 border border-border bg-card rounded-[2px] text-center text-sm text-muted-foreground">
+                    No active clusters currently meet the Missed by Right skew threshold for this desk.
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {missedByRight.map((story) => (
+                      <BlindspotCard key={story.id} story={story} />
+                    ))}
+                  </div>
+                )}
+              </section>
             )}
           </div>
-
-          {/* Right Blindspot */}
-          <div>
-            <div className="flex items-center gap-3 mb-4 pb-3 border-b">
-              <BiasChip bias="right" />
-              <div>
-                <h2 className="text-sm font-bold">Right Blindspot</h2>
-                <p className="text-xs text-muted-foreground">Stories mostly covered by right-leaning sources</p>
-              </div>
-              <span className="ml-auto text-xs font-bold text-muted-foreground">
-                {rightArticles.length} stories
-              </span>
-            </div>
-            {loadingRight ? (
-              <div className="grid grid-cols-1 gap-4">
-                {[...Array(3)].map((_, i) => <SkeletonCard key={i} />)}
-              </div>
-            ) : rightArticles.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground">
-                <Eye className="w-8 h-8 mx-auto mb-3 opacity-30" />
-                <p className="text-sm">No right-leaning stories found</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4">
-                {rightArticles.map((a) => (
-                  <StoryCard key={a.id} article={a} variant="standard" />
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+        )}
+      </main>
 
       <NewsFooter />
     </div>

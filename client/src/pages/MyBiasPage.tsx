@@ -1,206 +1,199 @@
+import { useState } from "react";
+import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { MainNav } from "@/components/MainNav";
-import { useState } from "react";
-import { Link } from "wouter";
-import { BarChart3, Eye, EyeOff, TrendingUp, AlertTriangle, ChevronRight, Shield, BookOpen } from "lucide-react";
-import type { MyBiasStats } from "@shared/schema";
+import { NewsFooter } from "@/components/NewsFooter";
+import { AuthModal } from "@/components/AuthModal";
+import { BiasBar, BiasChip } from "@/components/BiasBar";
+import { calculateMediaDietScore } from "@shared/editorial-utils";
+import { Scale, EyeOff, ArrowRight, BookOpen } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function MyBiasPage() {
-  const { user } = useAuth();
-  const [searchQuery, setSearchQuery] = useState("");
+  const { user, isLoading: authLoading } = useAuth();
+  const [authOpen, setAuthOpen] = useState(false);
 
-  const { data: biasStats, isLoading, error } = useQuery<MyBiasStats>({
+  const { data: stats, isLoading } = useQuery({
     queryKey: ["my-bias"],
     queryFn: () => api.myBias(),
     enabled: !!user,
   });
 
-  if (!user) {
-    return (
-      <div className="min-h-screen bg-background">
-        <MainNav onSearch={setSearchQuery} searchQuery={searchQuery} />
-        <div className="max-w-4xl mx-auto px-4 py-16 text-center">
-          <Shield className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
-          <h1 className="text-3xl font-bold mb-2">My News Bias</h1>
-          <p className="text-muted-foreground mb-6">Sign in to see your personal reading bias analysis</p>
-        </div>
-      </div>
-    );
-  }
+  const diet = stats
+    ? calculateMediaDietScore(stats.leftCount, stats.centerCount, stats.rightCount)
+    : null;
 
   return (
-    <div className="min-h-screen bg-background">
-      <MainNav onSearch={setSearchQuery} searchQuery={searchQuery} />
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <MainNav />
 
-      <div className="max-w-5xl mx-auto px-4 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold flex items-center gap-3">
-            <BarChart3 className="w-8 h-8 text-primary" />
-            My News Bias
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            Understand your reading habits and discover your media blind spots
+      <main className="flex-1 max-w-[1120px] w-full mx-auto px-4 sm:px-6 pt-8 pb-14">
+        <header className="broadsheet-double-rule mb-8 pb-5 border-b border-border space-y-2">
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-mono-tabular uppercase tracking-[0.16em] text-primary">
+            <Scale className="w-3.5 h-3.5" /> Personal Media Audit
           </p>
-        </div>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.02em]">
+            Mon Bilan · My Media Diet
+          </h1>
+          <p className="font-reading text-base text-muted-foreground max-w-2xl">
+            An honest ledger of the political spectrum and newsrooms you actually read, calculated
+            directly from your verified reading history.
+          </p>
+        </header>
 
-        {isLoading ? (
+        {authLoading ? (
+          <Skeleton className="h-64 w-full rounded-sm" />
+        ) : !user ? (
+          <div className="border border-border bg-card p-10 rounded-[2px] text-center max-w-lg mx-auto space-y-4">
+            <Scale className="w-8 h-8 mx-auto text-primary" />
+            <h2 className="font-display text-2xl font-bold">Sign in to audit your media diet</h2>
+            <p className="text-sm font-reading text-muted-foreground">
+              Once signed in, every Story Hub you inspect builds your private Left / Center / Right
+              reading balance score.
+            </p>
+            <Button
+              onClick={() => setAuthOpen(true)}
+              className="rounded-sm text-xs font-semibold uppercase tracking-wider px-6"
+            >
+              Sign In or Subscribe
+            </Button>
+          </div>
+        ) : isLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[1, 2, 3].map(i => (
-              <div key={i} className="h-32 bg-muted animate-pulse rounded-xl" />
-            ))}
+            <Skeleton className="h-44 w-full rounded-sm" />
+            <Skeleton className="h-44 w-full md:col-span-2 rounded-sm" />
           </div>
-        ) : error ? (
-          <div className="bg-destructive/10 text-destructive rounded-xl p-6 text-center">
-            Failed to load bias data. Try reading some articles first!
-          </div>
-        ) : biasStats?.totalRead === 0 ? (
-          <div className="bg-muted rounded-xl p-12 text-center">
-            <BookOpen className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-            <h2 className="text-xl font-semibold mb-2">No reading history yet</h2>
-            <p className="text-muted-foreground mb-4">Start reading articles to see your bias analysis</p>
+        ) : !stats || stats.totalRead === 0 ? (
+          <div className="border border-border bg-card p-10 rounded-[2px] text-center max-w-lg mx-auto space-y-4">
+            <BookOpen className="w-8 h-8 mx-auto text-primary" />
+            <h2 className="font-display text-2xl font-bold">Your reading ledger is empty</h2>
+            <p className="text-sm font-reading text-muted-foreground">
+              Open a few dispatches from À la Une or Angles Morts to generate your personal spectrum
+              breakdown and balance score.
+            </p>
             <Link href="/">
-              <span className="text-primary font-medium hover:underline cursor-pointer">Browse articles →</span>
+              <Button className="rounded-sm text-xs font-semibold uppercase tracking-wider">
+                Browse Today’s Edition
+              </Button>
             </Link>
           </div>
-        ) : biasStats ? (
+        ) : (
           <div className="space-y-8">
-            {/* Summary Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="bg-card border rounded-xl p-5 text-center">
-                <div className="text-3xl font-bold text-primary">{biasStats.totalRead}</div>
-                <div className="text-sm text-muted-foreground mt-1">Articles Read</div>
+            {/* Top Row: Balance Score + Distribution Ledger */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-4 border border-border bg-card p-6 rounded-[2px] flex flex-col justify-between">
+                <div>
+                  <p className="text-[11px] font-mono-tabular uppercase tracking-[0.14em] text-muted-foreground mb-2">
+                    Media Balance Score
+                  </p>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-display text-5xl font-bold font-mono-tabular text-foreground">
+                      {diet?.score ?? 0}
+                    </span>
+                    <span className="font-mono-tabular text-sm text-muted-foreground">/ 100</span>
+                  </div>
+                  <p className="mt-2 text-sm font-semibold text-primary">{diet?.label}</p>
+                </div>
+                <p className="mt-4 pt-4 border-t border-border text-xs font-reading text-muted-foreground leading-relaxed">
+                  {diet?.recommendation}
+                </p>
               </div>
-              <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-5 text-center">
-                <div className="text-3xl font-bold text-blue-500">{biasStats.leftPercent}%</div>
-                <div className="text-sm text-muted-foreground mt-1">Left Sources</div>
-              </div>
-              <div className="bg-violet-500/10 border border-violet-500/20 rounded-xl p-5 text-center">
-                <div className="text-3xl font-bold text-violet-500">{biasStats.centerPercent}%</div>
-                <div className="text-sm text-muted-foreground mt-1">Center Sources</div>
-              </div>
-              <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-5 text-center">
-                <div className="text-3xl font-bold text-red-500">{biasStats.rightPercent}%</div>
-                <div className="text-sm text-muted-foreground mt-1">Right Sources</div>
-              </div>
-            </div>
 
-            {/* Bias Distribution Bar */}
-            <div className="bg-card border rounded-xl p-6">
-              <h2 className="text-lg font-semibold mb-4">Your Reading Bias Distribution</h2>
-              <div className="relative h-10 rounded-full overflow-hidden flex">
-                {biasStats.leftPercent > 0 && (
-                  <div
-                    className="bg-blue-500 flex items-center justify-center text-white text-xs font-bold transition-all"
-                    style={{ width: `${Math.max(biasStats.leftPercent, 5)}%` }}
-                  >
-                    {biasStats.leftPercent}%
-                  </div>
-                )}
-                {biasStats.centerPercent > 0 && (
-                  <div
-                    className="bg-violet-500 flex items-center justify-center text-white text-xs font-bold transition-all"
-                    style={{ width: `${Math.max(biasStats.centerPercent, 5)}%` }}
-                  >
-                    {biasStats.centerPercent}%
-                  </div>
-                )}
-                {biasStats.rightPercent > 0 && (
-                  <div
-                    className="bg-red-500 flex items-center justify-center text-white text-xs font-bold transition-all"
-                    style={{ width: `${Math.max(biasStats.rightPercent, 5)}%` }}
-                  >
-                    {biasStats.rightPercent}%
-                  </div>
-                )}
-              </div>
-              <div className="flex justify-between mt-2 text-xs text-muted-foreground">
-                <span className="flex items-center gap-1"><span className="w-2 h-2 bg-blue-500 rounded-full inline-block"></span> Left</span>
-                <span className="flex items-center gap-1"><span className="w-2 h-2 bg-violet-500 rounded-full inline-block"></span> Center</span>
-                <span className="flex items-center gap-1"><span className="w-2 h-2 bg-red-500 rounded-full inline-block"></span> Right</span>
-              </div>
-            </div>
+              <div className="lg:col-span-8 border border-border bg-card p-6 rounded-[2px] space-y-5">
+                <div className="flex items-center justify-between pb-3 border-b border-border">
+                  <h2 className="font-display text-xl font-bold">Spectrum Breakdown</h2>
+                  <span className="font-mono-tabular text-xs text-muted-foreground">
+                    {stats.totalRead} {stats.totalRead === 1 ? "dispatch" : "dispatches"} read
+                  </span>
+                </div>
 
-            {/* Blindspot Alert */}
-            {biasStats.blindspotBias && (
-              <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-6">
-                <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-6 h-6 text-amber-500 flex-shrink-0 mt-0.5" />
-                  <div>
-                    <h3 className="font-semibold text-amber-700 dark:text-amber-400">
-                      Blindspot Detected: {biasStats.blindspotBias.charAt(0).toUpperCase() + biasStats.blindspotBias.slice(1)} Sources
-                    </h3>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      You read the fewest articles from <strong>{biasStats.blindspotBias}</strong>-leaning sources. 
-                      Consider diversifying your reading to get a more complete picture of the news.
-                    </p>
-                    <Link href="/blindspot">
-                      <span className="inline-flex items-center gap-1 text-sm text-primary font-medium mt-3 hover:underline cursor-pointer">
-                        Explore Blindspot Stories <ChevronRight className="w-4 h-4" />
-                      </span>
-                    </Link>
+                <BiasBar
+                  leftPercent={stats.leftPercent}
+                  centerPercent={stats.centerPercent}
+                  rightPercent={stats.rightPercent}
+                  height="lg"
+                  showLabels
+                />
+
+                <div className="grid grid-cols-3 gap-4 pt-2">
+                  <div className="border border-border p-3.5 rounded-[2px] bg-background/60">
+                    <p className="text-[10px] font-bold uppercase tracking-wider bias-left-text">Left</p>
+                    <p className="font-mono-tabular text-2xl font-bold mt-1">{stats.leftPercent}%</p>
+                    <p className="font-mono-tabular text-xs text-muted-foreground">{stats.leftCount} read</p>
+                  </div>
+                  <div className="border border-border p-3.5 rounded-[2px] bg-background/60">
+                    <p className="text-[10px] font-bold uppercase tracking-wider bias-center-text">Center</p>
+                    <p className="font-mono-tabular text-2xl font-bold mt-1">{stats.centerPercent}%</p>
+                    <p className="font-mono-tabular text-xs text-muted-foreground">{stats.centerCount} read</p>
+                  </div>
+                  <div className="border border-border p-3.5 rounded-[2px] bg-background/60">
+                    <p className="text-[10px] font-bold uppercase tracking-wider bias-right-text">Right</p>
+                    <p className="font-mono-tabular text-2xl font-bold mt-1">{stats.rightPercent}%</p>
+                    <p className="font-mono-tabular text-xs text-muted-foreground">{stats.rightCount} read</p>
                   </div>
                 </div>
               </div>
-            )}
+            </div>
 
-            {/* Top Publishers */}
-            {biasStats.topPublishers.length > 0 && (
-              <div className="bg-card border rounded-xl p-6">
-                <h2 className="text-lg font-semibold mb-4">Your Most-Read Publishers</h2>
-                <div className="space-y-3">
-                  {biasStats.topPublishers.map((pub, i) => (
-                    <div key={i} className="flex items-center gap-3">
-                      <span className="text-sm font-bold text-muted-foreground w-6">{i + 1}</span>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">{pub.name}</span>
-                          {pub.bias && (
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
-                              pub.bias === "left" ? "bg-blue-500/10 text-blue-500" :
-                              pub.bias === "center" ? "bg-violet-500/10 text-violet-500" :
-                              "bg-red-500/10 text-red-500"
-                            }`}>
-                              {pub.bias.toUpperCase()}
-                            </span>
-                          )}
-                        </div>
+            {/* Bottom Row: Top Outlets + Blindspot Nudge */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-7 border border-border bg-card p-6 rounded-[2px]">
+                <h2 className="font-display text-xl font-bold pb-3 mb-4 border-b border-border">
+                  Most Read Newsrooms
+                </h2>
+                <div className="divide-y divide-border">
+                  {stats.topPublishers.map((pub) => (
+                    <div key={pub.name} className="py-3 flex items-center justify-between gap-3 text-sm">
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-semibold text-foreground">{pub.name}</span>
+                        <BiasChip bias={pub.bias} size="xs" />
                       </div>
-                      <span className="text-sm text-muted-foreground">{pub.count} articles</span>
-                      <div className="w-24 h-2 bg-muted rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-primary rounded-full"
-                          style={{ width: `${(pub.count / biasStats.totalRead) * 100}%` }}
-                        />
-                      </div>
+                      <span className="font-mono-tabular text-xs text-muted-foreground">
+                        {pub.count} {pub.count === 1 ? "article" : "articles"}
+                      </span>
                     </div>
                   ))}
                 </div>
               </div>
-            )}
 
-            {/* Tips */}
-            <div className="bg-card border rounded-xl p-6">
-              <h2 className="text-lg font-semibold mb-3">💡 Tips for Balanced Reading</h2>
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                <li className="flex items-start gap-2">
-                  <Eye className="w-4 h-4 mt-0.5 text-primary flex-shrink-0" />
-                  Read at least one article per day from a source outside your usual bias
-                </li>
-                <li className="flex items-start gap-2">
-                  <Eye className="w-4 h-4 mt-0.5 text-primary flex-shrink-0" />
-                  Check the Blindspot page to see stories you might be missing
-                </li>
-                <li className="flex items-start gap-2">
-                  <Eye className="w-4 h-4 mt-0.5 text-primary flex-shrink-0" />
-                  Compare coverage from different publishers on the same topic
-                </li>
-              </ul>
+              <div className="lg:col-span-5 border border-foreground/20 bg-secondary/45 p-6 rounded-[2px] flex flex-col justify-between gap-4">
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-primary">
+                    <EyeOff className="w-4 h-4" /> Broaden Your Horizon
+                  </div>
+                  <h3 className="font-display text-2xl font-bold leading-snug">
+                    {stats.blindspotBias
+                      ? `Explore more ${stats.blindspotBias.toUpperCase()} perspectives`
+                      : "Keep comparing headlines across desks"}
+                  </h3>
+                  <p className="text-sm font-reading text-muted-foreground leading-relaxed">
+                    Visit Angles Morts to inspect multi-source stories heavily covered outside your
+                    usual media orbit, or review your complete chronological reading ledger.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <Link href="/blindspot">
+                    <Button className="rounded-sm text-xs font-semibold uppercase tracking-wider gap-1.5">
+                      Open Angles Morts <ArrowRight className="w-3.5 h-3.5" />
+                    </Button>
+                  </Link>
+                  <Link href="/history">
+                    <Button variant="outline" className="rounded-sm text-xs font-semibold uppercase tracking-wider bg-card">
+                      Reading Ledger
+                    </Button>
+                  </Link>
+                </div>
+              </div>
             </div>
           </div>
-        ) : null}
-      </div>
+        )}
+      </main>
+
+      <AuthModal open={authOpen} onOpenChange={setAuthOpen} />
+      <NewsFooter />
     </div>
   );
 }

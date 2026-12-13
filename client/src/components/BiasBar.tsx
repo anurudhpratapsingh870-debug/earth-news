@@ -1,116 +1,253 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { Bias } from "@shared/schema";
+import type { ClusterBiasSummary } from "@shared/editorial-utils";
 
 interface BiasBarProps {
-  left: number;
-  center: number;
-  right: number;
+  leftPercent: number;
+  centerPercent: number;
+  rightPercent: number;
+  height?: "xs" | "sm" | "md" | "lg";
   showLabels?: boolean;
-  showCounts?: boolean;
-  size?: "xs" | "sm" | "md" | "lg";
-  total?: number;
+  showMajority?: boolean;
+  isSingleSource?: boolean;
+  singleSourceBias?: Bias;
+  className?: string;
 }
 
-export function BiasBar({ left, center, right, showLabels = false, showCounts = false, size = "md", total }: BiasBarProps) {
-  const sum = left + center + right;
-  if (sum === 0) return null;
-  const lp = Math.round((left / sum) * 100);
-  const cp = Math.round((center / sum) * 100);
-  const rp = 100 - lp - cp;
+const HEIGHT_CLASSES = {
+  xs: "h-1",
+  sm: "h-1.5",
+  md: "h-2.5",
+  lg: "h-3.5",
+};
 
-  const heights = { xs: "h-0.5", sm: "h-1", md: "h-1.5", lg: "h-2" };
+export function BiasBar({
+  leftPercent,
+  centerPercent,
+  rightPercent,
+  height = "sm",
+  showLabels = false,
+  showMajority = false,
+  isSingleSource = false,
+  singleSourceBias,
+  className = "",
+}: BiasBarProps) {
+  const total = leftPercent + centerPercent + rightPercent;
+  const lp = total > 0 ? Math.round((leftPercent / total) * 100) : 0;
+  const cp = total > 0 ? Math.round((centerPercent / total) * 100) : 0;
+  const rp = total > 0 ? Math.max(0, 100 - lp - cp) : 0;
+
+  let majorityText = "Balanced coverage";
+  let majorityColor = "bias-center-text";
+  if (isSingleSource && singleSourceBias) {
+    const label = singleSourceBias === "left" ? "Left" : singleSourceBias === "right" ? "Right" : "Center";
+    majorityText = `Single-source report · ${label}`;
+    majorityColor =
+      singleSourceBias === "left"
+        ? "bias-left-text"
+        : singleSourceBias === "right"
+        ? "bias-right-text"
+        : "bias-center-text";
+  } else if (lp > cp && lp > rp) {
+    majorityText = `${lp}% Left coverage`;
+    majorityColor = "bias-left-text";
+  } else if (rp > cp && rp > lp) {
+    majorityText = `${rp}% Right coverage`;
+    majorityColor = "bias-right-text";
+  } else if (cp > lp && cp > rp) {
+    majorityText = `${cp}% Center coverage`;
+    majorityColor = "bias-center-text";
+  } else if (total > 0) {
+    majorityText = `Evenly split (${lp}L · ${cp}C · ${rp}R)`;
+  }
 
   return (
-    <div className="w-full">
-      {showLabels && (
-        <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider mb-1">
-          <span className="bias-left-text">Left {lp}%</span>
-          <span className="bias-center-text">Center {cp}%</span>
-          <span className="bias-right-text">Right {rp}%</span>
+    <div className={className}>
+      <div
+        className={`flex w-full overflow-hidden bg-muted ${HEIGHT_CLASSES[height]}`}
+        role="img"
+        aria-label={
+          isSingleSource
+            ? majorityText
+            : `Coverage distribution: ${lp}% Left, ${cp}% Center, ${rp}% Right`
+        }
+      >
+        {lp > 0 && (
+          <div
+            className="bias-left transition-all duration-300"
+            style={{ width: `${lp}%` }}
+            title={`Left: ${lp}%`}
+          />
+        )}
+        {cp > 0 && (
+          <div
+            className="bias-center transition-all duration-300"
+            style={{ width: `${cp}%` }}
+            title={`Center: ${cp}%`}
+          />
+        )}
+        {rp > 0 && (
+          <div
+            className="bias-right transition-all duration-300"
+            style={{ width: `${rp}%` }}
+            title={`Right: ${rp}%`}
+          />
+        )}
+      </div>
+
+      {showLabels && !isSingleSource && total > 0 && (
+        <div className="flex items-center justify-between mt-1.5 text-[11px] font-mono-tabular">
+          <span className="bias-left-text font-medium">L {lp}%</span>
+          <span className="bias-center-text font-medium">C {cp}%</span>
+          <span className="bias-right-text font-medium">R {rp}%</span>
         </div>
       )}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <div className={`flex w-full overflow-hidden rounded-full cursor-help ${heights[size]}`}>
-            {lp > 0 && <div className="bias-left" style={{ width: `${lp}%` }} />}
-            {cp > 0 && <div className="bias-center" style={{ width: `${cp}%` }} />}
-            {rp > 0 && <div className="bias-right" style={{ width: `${rp}%` }} />}
-          </div>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="text-xs py-1.5 px-3">
-          <div className="flex gap-3 font-medium">
-            <span className="bias-left-text">{lp}% Left</span>
-            <span className="bias-center-text">{cp}% Center</span>
-            <span className="bias-right-text">{rp}% Right</span>
-          </div>
-          {total && <p className="text-muted-foreground mt-0.5 text-center">{total} sources total</p>}
-        </TooltipContent>
-      </Tooltip>
-      {showCounts && (
-        <div className="flex justify-between text-[10px] mt-0.5 text-muted-foreground font-medium">
-          <span className="bias-left-text">{left}</span>
-          <span className="bias-center-text">{center}</span>
-          <span className="bias-right-text">{right}</span>
+
+      {showMajority && (
+        <div className={`mt-1 text-[11px] font-medium ${majorityColor}`}>
+          {majorityText}
         </div>
       )}
     </div>
   );
 }
 
-export function BiasChip({ bias, size = "sm" }: { bias: "left" | "center" | "right"; size?: "xs" | "sm" }) {
-  const config = {
-    left:   { label: "Left",   bg: "bias-left-bg",   text: "bias-left-text" },
-    center: { label: "Center", bg: "bias-center-bg", text: "bias-center-text" },
-    right:  { label: "Right",  bg: "bias-right-bg",  text: "bias-right-text" },
-  }[bias];
+/**
+ * Helper to derive honest BiasBar props from an article's clusterBias or single-source bias.
+ */
+export function getArticleBiasProps(
+  bias: Bias,
+  clusterBias?: ClusterBiasSummary | null
+): {
+  leftPercent: number;
+  centerPercent: number;
+  rightPercent: number;
+  isSingleSource: boolean;
+  singleSourceBias: Bias;
+} {
+  if (clusterBias && clusterBias.total > 1) {
+    return {
+      leftPercent: clusterBias.leftPercent,
+      centerPercent: clusterBias.centerPercent,
+      rightPercent: clusterBias.rightPercent,
+      isSingleSource: false,
+      singleSourceBias: bias,
+    };
+  }
+  return {
+    leftPercent: bias === "left" ? 100 : 0,
+    centerPercent: bias === "center" ? 100 : 0,
+    rightPercent: bias === "right" ? 100 : 0,
+    isSingleSource: true,
+    singleSourceBias: bias,
+  };
+}
+
+export function BiasChip({
+  bias,
+  size = "sm",
+}: {
+  bias: string | null | undefined;
+  size?: "xs" | "sm";
+}) {
+  const b = (bias || "center").toLowerCase();
+  const config: Record<string, { label: string; cls: string }> = {
+    left: {
+      label: "Left",
+      cls: "bias-left-bg bias-left-text border border-[hsl(var(--bias-left)/0.3)]",
+    },
+    center: {
+      label: "Center",
+      cls: "bias-center-bg bias-center-text border border-[hsl(var(--bias-center)/0.3)]",
+    },
+    right: {
+      label: "Right",
+      cls: "bias-right-bg bias-right-text border border-[hsl(var(--bias-right)/0.3)]",
+    },
+  };
+  const c = config[b] || config.center;
+  const pad = size === "xs" ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]";
   return (
-    <span className={`inline-flex items-center font-bold uppercase tracking-wide rounded ${config.bg} ${config.text} ${size === "xs" ? "text-[9px] px-1 py-0.5" : "text-[10px] px-1.5 py-0.5"}`}>
-      {config.label}
+    <span
+      className={`inline-flex items-center font-sans font-semibold uppercase tracking-[0.06em] rounded-[2px] leading-none ${pad} ${c.cls}`}
+    >
+      {c.label}
     </span>
   );
 }
 
-export function PublisherAvatar({ name, size = "sm" }: { name: string; size?: "xs" | "sm" | "md" }) {
-  const sizes = { xs: "w-5 h-5 text-[8px]", sm: "w-7 h-7 text-[10px]", md: "w-9 h-9 text-xs" };
+export function FactualityChip({ rating }: { rating: string | null | undefined }) {
+  if (!rating) return null;
+  const map: Record<string, { label: string; cls: string }> = {
+    very_high: {
+      label: "Very High Factuality",
+      cls: "text-emerald-800 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-700/25",
+    },
+    high: {
+      label: "High Factuality",
+      cls: "text-emerald-800 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-700/20",
+    },
+    mixed: {
+      label: "Mixed Factuality",
+      cls: "text-amber-900 dark:text-amber-300 bg-amber-500/12 border border-amber-700/25",
+    },
+    low: {
+      label: "Low Factuality",
+      cls: "text-red-800 dark:text-red-300 bg-red-500/10 border border-red-700/25",
+    },
+    very_low: {
+      label: "Very Low Factuality",
+      cls: "text-red-900 dark:text-red-300 bg-red-500/15 border border-red-700/30",
+    },
+  };
+  const item = map[rating];
+  if (!item) return null;
   return (
-    <div className={`rounded-full bg-muted border border-border flex items-center justify-center font-bold text-muted-foreground flex-shrink-0 ${sizes[size]}`}>
-      {name.slice(0, 2).toUpperCase()}
-    </div>
+    <span
+      className={`inline-flex items-center px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] rounded-[2px] leading-none ${item.cls}`}
+    >
+      {item.label}
+    </span>
   );
 }
 
-export function CoverageDetails({
-  total, left, center, right,
-}: { total: number; left: number; center: number; right: number }) {
-  const lp = total > 0 ? Math.round((left / total) * 100) : 0;
+export function PublisherAvatar({
+  name,
+  bias,
+  size = "sm",
+}: {
+  name: string;
+  bias?: string | null;
+  size?: "xs" | "sm" | "md";
+}) {
+  const clean = (name || "LT").replace(/^The\s+/i, "").trim();
+  const initials = clean
+    .split(/[\s.-]+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+
+  const bg =
+    bias === "left"
+      ? "bias-left text-white"
+      : bias === "right"
+      ? "bias-right text-white"
+      : "bg-foreground text-background";
+
+  const sz =
+    size === "xs"
+      ? "w-5 h-5 text-[9px]"
+      : size === "md"
+      ? "w-9 h-9 text-xs"
+      : "w-7 h-7 text-[10px]";
 
   return (
-    <div className="bg-card border border-card-border rounded p-4 text-sm">
-      <h3 className="font-bold text-xs uppercase tracking-widest text-muted-foreground mb-3">Coverage Details</h3>
-
-      <div className="space-y-2 mb-4">
-        {[
-          { label: "Total News Sources", value: total, bold: true },
-          { label: "Leaning Left", value: left, color: "bias-left-text" },
-          { label: "Leaning Right", value: right, color: "bias-right-text" },
-          { label: "Center", value: center, color: "bias-center-text" },
-        ].map((row) => (
-          <div key={row.label} className="flex justify-between items-center">
-            <span className={`text-xs ${row.bold ? "font-semibold" : "text-muted-foreground"}`}>{row.label}</span>
-            <span className={`text-xs font-bold ${row.color || ""}`}>{row.value}</span>
-          </div>
-        ))}
-      </div>
-
-      <div className="mb-2">
-        <div className="flex justify-between text-[10px] font-bold mb-1 uppercase tracking-wide">
-          <span className="bias-left-text">Left</span>
-          <span className="bias-right-text">Right</span>
-        </div>
-        <BiasBar left={left} center={center} right={right} size="lg" />
-        <p className="text-[10px] text-muted-foreground mt-1 text-center">
-          {lp}% of the sources lean Left
-        </p>
-      </div>
-    </div>
+    <span
+      className={`inline-flex items-center justify-center rounded-[2px] font-display font-bold shrink-0 select-none ${sz} ${bg}`}
+      title={name}
+    >
+      {initials || "LT"}
+    </span>
   );
 }

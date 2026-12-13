@@ -1,1039 +1,1435 @@
-import { useState, useEffect } from "react";
-import { useParams, useLocation } from "wouter";
+import { useState, useMemo } from "react";
+import { Link, useRoute } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, type DiscoveredSourceItem } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { sanitizeHtmlClient } from "@/lib/sanitize";
 import { MainNav } from "@/components/MainNav";
 import { NewsFooter } from "@/components/NewsFooter";
-import { BiasBar, BiasChip, PublisherAvatar, CoverageDetails } from "@/components/BiasBar";
+import {
+  BiasBar,
+  BiasChip,
+  FactualityChip,
+  PublisherAvatar,
+  getArticleBiasProps,
+} from "@/components/BiasBar";
 import { StoryCard } from "@/components/StoryCard";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { EventIntelligencePanel } from "@/components/EventIntelligencePanel";
+import { ContextualPartnerSlot } from "@/components/ContextualPartnerSlot";
+import {
+  parseDateSafe,
+  formatSourceCount,
+  estimateReadingMinutes,
+} from "@shared/editorial-utils";
+import type { ArticleReportType } from "@shared/schema";
 import { format, formatDistanceToNow } from "date-fns";
-import { ArrowLeft, Bookmark, BookmarkCheck, Share2, Eye, ExternalLink, Lock, BookOpen, X, Sparkles, CheckCircle2, Scale } from "lucide-react";
-import { useAuth } from "@/lib/auth-context";
+import {
+  ArrowLeft,
+  Bookmark,
+  BookmarkCheck,
+  Share2,
+  ExternalLink,
+  BookOpen,
+  Flag,
+  ShieldCheck,
+  AlertTriangle,
+  Building2,
+  Globe2,
+  Clock,
+  Check,
+  Loader2,
+  Search,
+  Columns3,
+  FolderPlus,
+  Highlighter,
+  Trash2,
+  FileCheck2,
+  BarChart3,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { type ArticleWithDetails, type Category } from "@shared/schema";
-import { useMemo } from "react";
-import AutoPlay from "embla-carousel-autoplay";
-import useEmblaCarousel from "embla-carousel-react";
-
-// Source counts and bias are now computed dynamically from the /api/sources endpoint
-
-type SourceTab = "all" | "left" | "center" | "right";
-
-function getSummaryPoints(article: ArticleWithDetails, sourcesTotal: number, dominantBias: string) {
-  const points = [
-    article.excerpt,
-    `This story is being reported by ${sourcesTotal} different news organizations across the political spectrum.`,
-    `The dominant coverage of this topic is currently ${dominantBias}.`,
-    `Sources are being updated in real-time as new reports are published.`,
-  ];
-  return points;
-}
-
-function NarrativeShift({ history }: { history: any[] }) {
-  if (!history || history.length < 2) return null;
-
-  return (
-    <div className="bg-card border border-card-border rounded-xl p-4 overflow-hidden relative group">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-xs font-black uppercase tracking-widest text-primary flex items-center gap-2">
-          Narrative Shift
-          <Sparkles className="w-3 h-3 fill-primary text-primary" />
-        </h3>
-        <span className="text-[9px] font-bold text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">48h Timeline</span>
-      </div>
-      
-      <div className="relative h-24 flex items-end gap-1 px-1">
-        {history.map((snapshot, i) => {
-          const total = snapshot.left + snapshot.center + snapshot.right || 1;
-          const lHeight = (snapshot.left / total) * 100;
-          const cHeight = (snapshot.center / total) * 100;
-          const rHeight = (snapshot.right / total) * 100;
-          
-          return (
-            <div key={i} className="flex-1 flex flex-col h-full justify-end group/col relative">
-              <div className="w-full bg-red-500/80 transition-all duration-500" style={{ height: `${rHeight}%` }} />
-              <div className="w-full bg-zinc-400 dark:bg-zinc-600 transition-all duration-500" style={{ height: `${cHeight}%` }} />
-              <div className="w-full bg-blue-500/80 transition-all duration-500" style={{ height: `${lHeight}%` }} />
-              <div className="absolute -top-6 left-1/2 -translate-x-1/2 opacity-0 group-hover/col:opacity-100 transition-opacity whitespace-nowrap z-20">
-                 <span className="text-[8px] bg-popover border px-1 rounded shadow-sm">
-                   {format(new Date(snapshot.timestamp), "HH:mm")}
-                 </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      
-      <div className="flex justify-between mt-2 text-[9px] font-bold text-muted-foreground uppercase tracking-tighter">
-        <span>Start</span>
-        <span>Today</span>
-      </div>
-      
-      <p className="text-[10px] text-muted-foreground mt-4 leading-relaxed italic">
-        This timeline tracks how the balance of coverage has shifted as more publishers joined the story. 
-      </p>
-    </div>
-  );
-}
 
 export default function ArticleDetail() {
-  const { id } = useParams();
-  const [, setLocation] = useLocation();
+  const [, params] = useRoute("/article/:id");
+  const articleId = params?.id || "";
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [sourceTab, setSourceTab] = useState<SourceTab>("all");
-  const [visibleCount, setVisibleCount] = useState(8);
-  const [scrollProgress, setScrollProgress] = useState(0);
-  const [isReaderMode, setIsReaderMode] = useState(false);
-  const [hasTriggeredScrape, setHasTriggeredScrape] = useState(false);
 
-  const { data: article, isLoading } = useQuery({
-    queryKey: ["/api/articles", id],
-    queryFn: () => api.articles.get(id!),
-    enabled: !!id,
+  const [readerMode, setReaderMode] = useState(false);
+  const [fontSize, setFontSize] = useState<"small" | "medium" | "large">("medium");
+  const [sourceBiasFilter, setSourceBiasFilter] = useState<"all" | "left" | "center" | "right">("all");
+  const [sourceSearch, setSourceSearch] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  // Reader Error / Bias Report Modal State
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportType, setReportType] = useState<ArticleReportType>("factual_error");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportEmail, setReportEmail] = useState("");
+
+  // Pin to Dossier & Highlight Capture Modals
+  const [pinOpen, setPinOpen] = useState(false);
+  const [selectedDossierId, setSelectedDossierId] = useState("");
+  const [newDossierTitle, setNewDossierTitle] = useState("");
+  const [pinNote, setPinNote] = useState("");
+
+  const [highlightOpen, setHighlightOpen] = useState(false);
+  const [quoteText, setQuoteText] = useState("");
+  const [highlightNote, setHighlightNote] = useState("");
+
+  const { data: article, isLoading, isError } = useQuery({
+    queryKey: ["article", articleId],
+    queryFn: () => api.articles.get(articleId),
+    enabled: !!articleId,
   });
 
-  // Auto-trigger reader mode if it's explicitly a "full article" request 
-  // or if content already exists
-  useEffect(() => {
-    if (article?.fullContent) {
-      setIsReaderMode(true);
-    }
-  }, [article?.fullContent]);
-
-  useEffect(() => {
-    const handleScroll = () => {
-      const totalHeight = document.documentElement.scrollHeight - window.innerHeight;
-      const progress = (window.scrollY / totalHeight) * 100;
-      setScrollProgress(progress);
-    };
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-
-  const { data: relatedData } = useQuery<ArticleWithDetails[]>({
-    queryKey: ["/api/articles", id, "related"],
-    queryFn: () => (api.articles as any).related(id!),
-    enabled: !!id,
+  const { data: discovered, isLoading: sourcesLoading } = useQuery({
+    queryKey: ["article-sources", articleId],
+    queryFn: () => api.articles.discoverSources(articleId),
+    enabled: !!articleId && !!article,
   });
 
-  // NEW: Topic-based source discovery (the Ground News killer feature)
-  const { data: sourceDiscovery, isLoading: isDiscoveringSources } = useQuery<any>({
-    queryKey: ["/api/sources", id],
-    queryFn: () => (api.articles as any).discoverSources(id!),
-    enabled: !!id,
+  const { data: forensics } = useQuery({
+    queryKey: ["article-forensics", articleId],
+    queryFn: () => api.articles.forensics(articleId),
+    enabled: !!articleId && !!article,
   });
 
-  const { data: allData } = useQuery<ArticleWithDetails[]>({
-    queryKey: ["/api/articles/trending"],
-    queryFn: () => api.articles.trending(10),
+  const { data: intelligence } = useQuery({
+    queryKey: ["article-intelligence", articleId],
+    queryFn: () => api.articles.intelligence(articleId),
+    enabled: !!articleId && !!article,
   });
 
-  const { data: fullContentData, isLoading: isScraping, isError: scrapeError } = useQuery<{ fullContent: string }>({
-    queryKey: ["/api/articles", id, "full-content"],
-    queryFn: () => api.articles.getFullContent(id!),
-    enabled: !!id && isReaderMode && (!article?.fullContent),
+  const { data: dossiers = [] } = useQuery({
+    queryKey: ["dossiers"],
+    queryFn: () => api.dossiers.list(),
+    enabled: !!user,
   });
 
-  const fullArticleHtml = article?.fullContent || fullContentData?.fullContent;
-
-  // NEW: Category Nearby Sections
-  const { data: categoryDataResult } = useQuery<{ articles: ArticleWithDetails[]; total: number }>({
-    queryKey: ["/api/articles/category", article?.categories?.[0]?.id],
-    queryFn: () => (api.articles as any).listByCategory(article!.categories[0].id, 6),
-    enabled: !!article?.categories?.[0]?.id,
+  const { data: articleHighlights = [] } = useQuery({
+    queryKey: ["highlights", articleId],
+    queryFn: () => api.highlights.list(articleId),
+    enabled: !!user && !!articleId,
   });
 
-  // NEW: More from this Publisher
-  const { data: publisherDataResult } = useQuery<{ articles: ArticleWithDetails[]; total: number }>({
-    queryKey: ["/api/articles/publisher", article?.publisherId],
-    queryFn: () => (api.articles as any).listByPublisher(article!.publisherId, 6),
+  const { data: fullContentData, isLoading: fullContentLoading } = useQuery({
+    queryKey: ["article-full-content", articleId],
+    queryFn: () => api.articles.getFullContent(articleId),
+    enabled: readerMode && !!articleId && !!article?.sourceUrl && !article?.isOriginal,
+  });
+
+  const { data: bookmarks = [] } = useQuery({
+    queryKey: ["bookmarks"],
+    queryFn: () => api.bookmarks.list(),
+    enabled: !!user,
+  });
+
+  const primaryCategoryId = article?.categories?.[0]?.id;
+  const { data: sameCategoryData } = useQuery({
+    queryKey: ["articles-by-category", primaryCategoryId],
+    queryFn: () => api.articles.listByCategory(primaryCategoryId!, 4),
+    enabled: !!primaryCategoryId,
+  });
+
+  const { data: samePublisherData } = useQuery({
+    queryKey: ["articles-by-publisher", article?.publisherId],
+    queryFn: () => api.articles.listByPublisher(article!.publisherId, 4),
     enabled: !!article?.publisherId,
   });
 
-  // NEW: Blindspot fetching
-  const { data: blindspotDataResult } = useQuery<{ leftBlindspot: ArticleWithDetails[]; rightBlindspot: ArticleWithDetails[] }>({
-    queryKey: ["/api/blindspot"],
-    queryFn: api.blindspot as any,
-  });
-
-  const { data: bookmarksData = [] } = useQuery<ArticleWithDetails[]>({
-    queryKey: ["/api/bookmarks"],
-    queryFn: api.bookmarks.list as any,
-    retry: false,
-  });
-
-  const bookmarkedIds = new Set((bookmarksData as ArticleWithDetails[]).map((a: ArticleWithDetails) => a.id));
-  const isBookmarked = id ? bookmarkedIds.has(id) : false;
+  const isBookmarked = useMemo(
+    () => bookmarks.some((b) => b.id === articleId),
+    [bookmarks, articleId]
+  );
 
   const bookmarkMutation = useMutation({
-    mutationFn: () => isBookmarked ? api.bookmarks.remove(id!) : api.bookmarks.add(id!),
+    mutationFn: async () => {
+      if (!user) {
+        throw new Error("Please sign in to save articles to your archive.");
+      }
+      if (isBookmarked) {
+        await api.bookmarks.remove(articleId);
+        return false;
+      } else {
+        await api.bookmarks.add(articleId);
+        return true;
+      }
+    },
+    onSuccess: (nowSaved) => {
+      queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
+      toast({
+        title: nowSaved ? "Saved to archive" : "Removed from archive",
+        description: nowSaved
+          ? "You can revisit this story anytime under Saved Stories."
+          : "Dispatch removed from your saved list.",
+      });
+    },
+    onError: (err: any) => {
+      toast({ title: "Notice", description: err.message });
+    },
+  });
+
+  const reportMutation = useMutation({
+    mutationFn: () =>
+      api.articles.report(articleId, {
+        reportType,
+        details: reportDetails.trim(),
+        reporterEmail: reportEmail.trim() || undefined,
+      }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/bookmarks"] });
-      toast({ title: isBookmarked ? "Removed from bookmarks" : "Saved to bookmarks" });
+      toast({
+        title: "Report submitted to Managing Editor Desk",
+        description: "Our verification editors will audit your note and log any necessary correction.",
+      });
+      setReportOpen(false);
+      setReportDetails("");
+      setReportEmail("");
+    },
+    onError: (err: any) => {
+      toast({ title: "Could not submit report", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const pinMutation = useMutation({
+    mutationFn: async () => {
+      if (!user) throw new Error("Please sign in to save stories into Research Dossiers.");
+      let targetId = selectedDossierId;
+      if (!targetId && newDossierTitle.trim()) {
+        const created = await api.dossiers.create({
+          title: newDossierTitle.trim(),
+          description: `Case dossier started from ${article?.publisher?.name || "Le Témoin"}`,
+          tags: article?.categories?.map((c) => c.name).slice(0, 3) || [],
+        });
+        targetId = created.id;
+      }
+      if (!targetId) throw new Error("Select a dossier or enter a new dossier title.");
+      return api.dossiers.pin(targetId, articleId, pinNote.trim());
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["dossiers"] });
+      queryClient.invalidateQueries({ queryKey: ["billing-usage"] });
+      toast({ title: "Pinned to Research Dossier", description: "Story and analyst note added to your dossier." });
+      setPinOpen(false);
+      setPinNote("");
+      setNewDossierTitle("");
+    },
+    onError: (err: any) => {
+      toast({ title: "Could not pin to dossier", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const highlightMutation = useMutation({
+    mutationFn: () => api.highlights.create({ articleId, quoteText: quoteText.trim(), note: highlightNote.trim() }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["highlights", articleId] });
+      queryClient.invalidateQueries({ queryKey: ["dossiers"] });
+      toast({ title: "Excerpt captured", description: "Your attributed quote and annotation are saved." });
+      setHighlightOpen(false);
+      setQuoteText("");
+      setHighlightNote("");
+    },
+    onError: (err: any) => {
+      toast({ title: "Could not save highlight", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteHighlightMutation = useMutation({
+    mutationFn: (id: string) => api.highlights.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["highlights", articleId] });
+      toast({ title: "Highlight removed" });
     },
   });
 
   const handleShare = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
-      if (id) api.articles.share(id, "copy").catch(() => {});
-      toast({ title: "Link copied!" });
-    } catch { toast({ title: "Share", description: window.location.href }); }
-  };
-
-  // ── Source Discovery: use topic-based search results ──
-  const discoveredSources = sourceDiscovery?.sources || [];
-  const actualRelated = relatedData || [];
-  
-  // Filter discovered sources based on tab
-  const filteredSources = sourceTab === "all" 
-    ? discoveredSources 
-    : discoveredSources.filter((s: any) => s.bias_label?.toLowerCase() === sourceTab);
-  
-  // Dynamic source counts from the discovery API
-  const sources: { total: number; left: number; center: number; right: number } = {
-    total: sourceDiscovery?.total_sources || (article ? 1 + actualRelated.length : 0),
-    left: sourceDiscovery?.bias_distribution?.left_count || 0,
-    center: sourceDiscovery?.bias_distribution?.center_count || 0,
-    right: sourceDiscovery?.bias_distribution?.right_count || 0,
-  };
-  
-  const biasNums = {
-    left: sourceDiscovery?.bias_distribution?.left_percent || 0,
-    center: sourceDiscovery?.bias_distribution?.center_percent || 0,
-    right: sourceDiscovery?.bias_distribution?.right_percent || 0,
-  };
-  
-  // NEW: Refined source and bias extraction for the UI
-  const allSources: { 
-    id: string; 
-    sourceName: string; 
-    url: string; 
-    bias: string;
-    title: string;
-    factuality: string;
-    publishedAt: string;
-  }[] = useMemo(() => {
-    const discovered = sourceDiscovery?.sources || [];
-    if (discovered.length > 0) {
-      return discovered.map((s: any) => ({
-        id: s.id || s.publisher_id || Math.random().toString(),
-        sourceName: s.source_name || s.name || "Unknown",
-        url: s.url || s.website || "#",
-        bias: s.bias_label?.toLowerCase() || s.bias || "center",
-        title: s.title || "Latest Update",
-        factuality: s.factuality_label?.toLowerCase() || s.factuality || "high",
-        publishedAt: s.published_at || new Date().toISOString(),
-      }));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+      api.articles.share(articleId, "copy").catch(() => {});
+      toast({ title: "Link copied", description: "Story Hub link copied to your clipboard." });
+    } catch {
+      toast({ title: "Copy failed", description: "Please copy the address from your browser bar." });
     }
-    
-    // Fallback to related articles
-    const localSources = article ? [article, ...actualRelated] : actualRelated;
-    return localSources.map(a => ({
-      id: a.id,
-      sourceName: a.publisher?.name || "Unknown",
-      url: a.sourceUrl || "#",
-      bias: a.bias || "center",
-      title: a.title,
-      factuality: a.publisher?.factualityRating || "high",
-      publishedAt: (a.publishedAt || a.createdAt).toISOString(),
-    }));
-  }, [sourceDiscovery, article, actualRelated]);
-
-  const biasStats = useMemo(() => {
-    if (sourceDiscovery?.bias_distribution) {
-      return {
-        left: sourceDiscovery.bias_distribution.left_count || 0,
-        center: sourceDiscovery.bias_distribution.center_count || 0,
-        right: sourceDiscovery.bias_distribution.right_count || 0,
-      };
-    }
-    
-    // Calculate from current sources
-    return allSources.reduce((acc: any, s: any) => {
-      if (s.bias === "left") acc.left++;
-      else if (s.bias === "right") acc.right++;
-      else acc.center++;
-      return acc;
-    }, { left: 0, center: 0, right: 0 });
-  }, [sourceDiscovery, allSources]);
-
-  const allStoryArticles = allSources;
-
-  const readingTime = useMemo(() => {
-    if (!article) return 0;
-    const words = (article.bodyHtml || "").split(/\s+/).length + (article.excerpt || "").split(/\s+/).length;
-    return Math.max(1, Math.ceil(words / 200));
-  }, [article]);
-
-  const [emblaRef] = useEmblaCarousel({ loop: true, align: "start" }, [AutoPlay({ delay: 4000 })]);
+  };
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-background">
-        <MainNav onSearch={() => {}} searchQuery="" />
-        <div className="max-w-[1400px] mx-auto px-4 py-8">
-          <Skeleton className="h-5 w-24 mb-6" />
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8">
-            <div className="space-y-4">
-              <Skeleton className="h-8 w-3/4" />
-              <Skeleton className="h-4 w-48" />
-              <Skeleton className="h-80 w-full rounded" />
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-2/3" />
+      <div className="min-h-screen flex flex-col bg-background">
+        <MainNav />
+        <main className="flex-1 max-w-[1240px] w-full mx-auto px-4 sm:px-6 py-10 space-y-6">
+          <Skeleton className="h-6 w-36 rounded-sm" />
+          <Skeleton className="h-12 w-3/4 rounded-sm" />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-8 space-y-4">
+              <Skeleton className="aspect-[16/9] w-full rounded-sm" />
+              <Skeleton className="h-40 w-full rounded-sm" />
             </div>
-            <Skeleton className="h-64 rounded" />
+            <div className="lg:col-span-4 space-y-4">
+              <Skeleton className="h-64 w-full rounded-sm" />
+              <Skeleton className="h-64 w-full rounded-sm" />
+            </div>
           </div>
-        </div>
+        </main>
+        <NewsFooter />
       </div>
     );
   }
 
-  if (!article) {
+  if (isError || !article) {
     return (
-      <div className="min-h-screen bg-background">
-        <MainNav onSearch={() => {}} searchQuery="" />
-        <div className="text-center py-20">
-          <p className="text-xl font-bold">Article not found</p>
-          <Button className="mt-4" onClick={() => setLocation("/")}>Back to Home</Button>
-        </div>
+      <div className="min-h-screen flex flex-col bg-background">
+        <MainNav />
+        <main className="flex-1 max-w-xl mx-auto px-4 py-20 text-center space-y-4">
+          <h1 className="font-display text-3xl font-bold">Dispatch Not Found</h1>
+          <p className="text-sm text-muted-foreground">
+            This story may have been archived or its address is incorrect.
+          </p>
+          <Link href="/">
+            <Button className="rounded-sm text-xs uppercase tracking-wider">Return to À la Une</Button>
+          </Link>
+        </main>
+        <NewsFooter />
       </div>
     );
   }
+
+  const pubDate = parseDateSafe(article.publishedAt ?? article.createdAt);
+  const updatedDate = parseDateSafe(article.updatedAt);
+  const isOriginal = article.isOriginal || article.publisher?.slug === "le-temoin";
+  const categoryName = article.categories?.[0]?.name || "World";
+  const corrections = article.corrections ?? [];
+  const readingHtml =
+    readerMode && fullContentData?.fullContent
+      ? fullContentData.fullContent
+      : article.fullContent || article.bodyHtml;
+  const safeHtml = sanitizeHtmlClient(readingHtml);
+  const readMins = estimateReadingMinutes(safeHtml || article.excerpt);
+
+  // Real cluster bias: prefer live discovered sources, else article.clusterBias
+  const biasSummary = discovered
+    ? {
+        leftPercent: discovered.bias_distribution.left ?? (discovered.is_single_source && article.bias === "left" ? 100 : 0),
+        centerPercent: discovered.bias_distribution.center ?? (discovered.is_single_source && article.bias === "center" ? 100 : 0),
+        rightPercent: discovered.bias_distribution.right ?? (discovered.is_single_source && article.bias === "right" ? 100 : 0),
+        isSingleSource: discovered.is_single_source,
+        singleSourceBias: article.bias,
+        totalSources: discovered.total_sources,
+      }
+    : {
+        ...getArticleBiasProps(article.bias, article.clusterBias),
+        totalSources: article.sourceCount ?? article.clusterBias?.total ?? 1,
+      };
+
+  const allSources: DiscoveredSourceItem[] = discovered?.sources ?? [];
+  const filteredSources = allSources.filter((src) => {
+    if (sourceBiasFilter !== "all" && src.bias !== sourceBiasFilter) return false;
+    if (sourceSearch.trim()) {
+      const q = sourceSearch.toLowerCase();
+      return (
+        (src.publisher || "").toLowerCase().includes(q) ||
+        (src.title || "").toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const framing = discovered?.framing_comparison;
+  const hasFramingComparison = Boolean(
+    framing &&
+      [framing.left, framing.center, framing.right].filter(
+        (item) => item && typeof item.title === "string" && item.title.trim().length > 0
+      ).length >= 2
+  );
+
+  const fontSizeClass =
+    fontSize === "small"
+      ? "text-[15px] leading-[1.72]"
+      : fontSize === "large"
+      ? "text-[20px] leading-[1.82]"
+      : "text-[17px] leading-[1.78]";
+
+  const insideCategory = (sameCategoryData?.articles ?? []).filter((a) => a.id !== article.id).slice(0, 3);
+  const moreFromPublisher = (samePublisherData?.articles ?? []).filter((a) => a.id !== article.id).slice(0, 3);
 
   return (
-    <div className="min-h-screen bg-background">
-      <MainNav onSearch={() => {}} searchQuery="" />
-      
-      {/* Reading Progress Bar */}
-      <div className="fixed top-0 left-0 w-full h-1 z-[100] bg-zinc-200 dark:bg-zinc-800">
-        <div 
-          className="h-full bg-primary transition-all duration-75 ease-out"
-          style={{ width: `${scrollProgress}%` }}
-        />
-      </div>
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <MainNav />
 
-      <div className="max-w-[1400px] mx-auto px-4 py-5">
-        {/* Back button */}
-        <button
-          onClick={() => setLocation("/")}
-          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-5 font-medium"
-          data-testid="button-back"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />Back
-        </button>
+      <main className="flex-1 max-w-[1260px] w-full mx-auto px-4 sm:px-6 pt-6 pb-12">
+        {/* Top Breadcrumb & Action Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-6 border-b border-border">
+          <div className="flex items-center gap-3 text-xs">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> À la Une
+            </Link>
+            <span aria-hidden="true" className="text-border">/</span>
+            <Link
+              href={`/?category=${encodeURIComponent(article.categories?.[0]?.slug || "")}`}
+              className="font-bold uppercase tracking-[0.1em] text-primary hover:underline"
+            >
+              {categoryName}
+            </Link>
+            {isOriginal && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-foreground text-background text-[10px] font-semibold uppercase tracking-[0.08em] rounded-[2px]">
+                <ShieldCheck className="w-3 h-3" /> Le Témoin Original
+              </span>
+            )}
+          </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={readerMode ? "default" : "outline"}
+              size="sm"
+              onClick={() => setReaderMode((v) => !v)}
+              className="h-8 rounded-sm text-xs gap-1.5"
+              data-testid="button-toggle-reader-mode"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              {readerMode ? "Exit Print Reader" : "Print Reader Mode"}
+            </Button>
 
-          {/* ── LEFT: Article content + source list ── */}
-          <div>
-            <div className="text-[11px] text-muted-foreground mb-4 flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-foreground">Published {formatDistanceToNow(new Date(article.publishedAt || Date.now()), { addSuffix: true })}</span>
-              <span>·</span>
-              <span className="flex items-center gap-1"><Eye className="w-3 h-3" /> {Math.floor(Math.random() * 500) + 100} reading now</span>
-              <span>·</span>
-              <span>{readingTime} min read</span>
-              <span>·</span>
-              <span className="text-green-600 font-bold flex items-center gap-1"><div className="w-1 h-1 bg-green-600 rounded-full animate-pulse" /> Auto-fetching sources</span>
-              <div className="flex-1" />
-              <div className="flex items-center gap-3">
-                <button className="hover:text-foreground" title="Share Article"><Share2 className="w-4 h-4" onClick={handleShare} /></button>
-                {user && (
-                 <button className="hover:text-foreground" onClick={() => bookmarkMutation.mutate()} title="Bookmark">
-                   {isBookmarked ? <BookmarkCheck className="w-4 h-4 text-primary" /> : <Bookmark className="w-4 h-4" />}
-                 </button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => bookmarkMutation.mutate()}
+              disabled={bookmarkMutation.isPending}
+              className="h-8 rounded-sm text-xs gap-1.5"
+              data-testid="button-bookmark-article"
+            >
+              {isBookmarked ? (
+                <BookmarkCheck className="w-3.5 h-3.5 text-primary" />
+              ) : (
+                <Bookmark className="w-3.5 h-3.5" />
+              )}
+              {isBookmarked ? "Saved" : "Save"}
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (!user) {
+                  toast({ title: "Sign in required", description: "Sign in to build Research Dossiers and export briefs." });
+                  return;
+                }
+                if (!selectedDossierId && dossiers[0]) setSelectedDossierId(dossiers[0].id);
+                setPinOpen(true);
+              }}
+              className="h-8 rounded-sm text-xs gap-1.5"
+              data-testid="button-pin-dossier"
+            >
+              <FolderPlus className="w-3.5 h-3.5 text-primary" /> Pin to Dossier
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (!user) {
+                  toast({ title: "Sign in required", description: "Sign in to capture attributed excerpt highlights." });
+                  return;
+                }
+                const sel = window.getSelection()?.toString().trim() || "";
+                if (sel.length >= 10) setQuoteText(sel.slice(0, 600));
+                else if (article?.excerpt) setQuoteText(article.excerpt);
+                setHighlightOpen(true);
+              }}
+              className="h-8 rounded-sm text-xs gap-1.5"
+              data-testid="button-capture-highlight"
+            >
+              <Highlighter className="w-3.5 h-3.5" /> Highlight
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleShare}
+              className="h-8 rounded-sm text-xs gap-1.5"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Share2 className="w-3.5 h-3.5" />}
+              {copied ? "Copied" : "Share"}
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setReportOpen(true)}
+              className="h-8 rounded-sm text-xs gap-1.5 text-muted-foreground hover:text-foreground"
+              data-testid="button-report-error"
+            >
+              <Flag className="w-3.5 h-3.5" /> Report Issue
+            </Button>
+          </div>
+        </div>
+
+        {/* Transparent Editorial Corrections Notice (Top of Story) */}
+        {corrections.length > 0 && (
+          <div
+            role="note"
+            aria-label="Editorial corrections and updates"
+            className="mb-6 border border-border border-t-2 border-t-primary bg-card p-4 rounded-[2px]"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-primary mb-2">
+              <AlertTriangle className="w-4 h-4" />
+              Corrections &amp; Clarifications Log ({corrections.length})
+            </div>
+            <ul className="space-y-2">
+              {corrections.map((c) => {
+                const cDate = parseDateSafe(c.correctedAt);
+                return (
+                  <li key={c.id} className="text-sm font-reading text-foreground/90">
+                    <span className="font-mono-tabular text-[11px] text-muted-foreground mr-2">
+                      [{cDate ? format(cDate, "dd MMM yyyy, HH:mm") : "Updated"}]
+                    </span>
+                    {c.note}
+                    <span className="text-xs text-muted-foreground ml-1.5">— {c.correctedBy}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        {/* Headline & Byline Header */}
+        <header className="mb-8 max-w-4xl">
+          <h1 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold leading-[1.12] tracking-[-0.02em] text-foreground mb-4">
+            {article.title}
+          </h1>
+          <p className="font-reading text-lg sm:text-xl text-muted-foreground leading-relaxed mb-5">
+            {article.excerpt}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-3.5 border-y border-border text-xs">
+            <div className="flex items-center gap-2.5">
+              <PublisherAvatar name={article.publisher?.name || "LT"} bias={article.bias} size="sm" />
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-foreground">{article.publisher?.name}</span>
+                  <BiasChip bias={article.bias} size="xs" />
+                  <FactualityChip rating={article.publisher?.factualityRating} />
+                </div>
+                {article.author?.displayName && (
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    By <span className="font-medium text-foreground">{article.author.displayName}</span>
+                    {isOriginal ? " · Verified Staff Correspondent" : " · Indexed Wire Desk"}
+                  </p>
                 )}
-                <button onClick={() => window.open(article.sourceUrl || article.slug, "_blank")} title="View Original" className="hover:text-foreground">
-                  <ExternalLink className="w-4 h-4 cursor-pointer" />
-                </button>
               </div>
             </div>
 
-            {/* NEW: Reader Mode Toggle / Premium Indicator */}
-            <div className="mb-6 flex items-center justify-between bg-primary/5 border border-primary/20 rounded-xl p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary">
-                  <BookOpen className="w-5 h-5" />
+            <div className="flex flex-wrap items-center gap-4 text-muted-foreground font-mono-tabular ml-auto">
+              <span className="inline-flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" />
+                {readMins} min read
+              </span>
+              {pubDate && (
+                <time dateTime={pubDate.toISOString()}>
+                  Published {format(pubDate, "dd MMM yyyy · HH:mm")}
+                </time>
+              )}
+              {updatedDate && pubDate && updatedDate.getTime() - pubDate.getTime() > 120_000 && (
+                <span>Updated {formatDistanceToNow(updatedDate, { addSuffix: true })}</span>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Main 2-Column Broadsheet Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+          {/* Left 8 Columns: Story Content / Reader + Verbatim Framing Comparison + Coverage Table */}
+          <div className="lg:col-span-8 space-y-10">
+            {/* Hero Image with Caption & Credit */}
+            {article.heroImageUrl && (
+              <figure className="space-y-2">
+                <div className="overflow-hidden border border-border bg-muted aspect-[16/9]">
+                  <img
+                    src={article.heroImageUrl}
+                    alt={article.title}
+                    className="w-full h-full object-cover"
+                  />
                 </div>
-                <div>
-                  <h4 className="text-sm font-bold flex items-center gap-1.5">
-                    Ground Reader Mode <Sparkles className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                  </h4>
-                  <p className="text-[11px] text-muted-foreground">Read the full story without ads or trackers, extracted by our AI.</p>
-                </div>
-              </div>
-              <Button 
-                onClick={() => setIsReaderMode(!isReaderMode)}
-                variant={isReaderMode ? "outline" : "default"}
-                size="sm"
-                className="font-bold text-xs uppercase tracking-widest px-6"
-              >
-                {isReaderMode ? "Exit Reader" : "Enter Reader"}
-              </Button>
-            </div>
-
-            {/* Title */}
-            <h1 className="text-3xl font-bold leading-tight mb-4" style={{ fontFamily: "Georgia, serif" }} data-testid="text-article-title">
-              {article.title}
-            </h1>
-
-            {/* Action bar (Left Center Right toggles) */}
-            <div className="flex items-center gap-2 mb-6">
-              <div className="flex bg-secondary/30 rounded-lg p-1 border border-border/50">
-                {(["left", "center", "right"] as const).map((bias) => (
-                  <button
-                    key={bias}
-                    onClick={() => setSourceTab(bias)}
-                    className={`px-6 py-1.5 text-[11px] font-bold uppercase tracking-wider rounded-md transition-all ${
-                      sourceTab === bias
-                        ? bias === "left" ? "bg-blue-600 text-white shadow-md" : bias === "center" ? "bg-violet-600 text-white shadow-md" : "bg-red-600 text-white shadow-md"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {bias}
-                  </button>
-                ))}
-                <button
-                   onClick={() => setSourceTab("all")}
-                   className={`px-6 py-1.5 text-[11px] font-bold uppercase tracking-wider rounded-md transition-all ${
-                     sourceTab === "all" ? "bg-zinc-800 text-white shadow-md dark:bg-zinc-100 dark:text-zinc-900" : "text-muted-foreground hover:text-foreground"
-                   }`}
-                >
-                  All
-                </button>
-              </div>
-              <button className="px-5 py-2 text-[11px] font-bold uppercase tracking-wider bg-secondary border border-border/50 hover:bg-secondary/70 rounded-lg flex items-center gap-2 transition-colors">
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-                Bias Comparison
-              </button>
-            </div>
-
-            {/* Article Content / Reader Mode Display */}
-            <div className="relative mb-12">
-              {isReaderMode ? (
-                <div className="bg-card border border-primary/20 rounded-2xl p-8 md:p-12 shadow-sm animate-in fade-in slide-in-from-bottom-4 duration-500">
-                  <div className="max-w-2xl mx-auto">
-                    {isScraping ? (
-                      <div className="space-y-4">
-                        <Skeleton className="h-6 w-full" />
-                        <Skeleton className="h-4 w-5/6" />
-                        <Skeleton className="h-4 w-full" />
-                        <Skeleton className="h-4 w-4/6" />
-                        <div className="py-8 flex flex-col items-center justify-center text-center gap-4">
-                          <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
-                          <p className="text-sm font-medium text-muted-foreground mt-4">Ground AI is extracting content from <br/><span className="text-foreground font-bold">{article.publisher?.name}</span>...</p>
-                        </div>
-                      </div>
-                    ) : scrapeError ? (
-                      <div className="py-12 text-center space-y-4">
-                        <div className="w-16 h-16 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
-                          <X className="w-8 h-8" />
-                        </div>
-                        <h3 className="text-lg font-bold">Extraction Failed</h3>
-                        <p className="text-sm text-muted-foreground">We couldn't extract the full content from this source. You can still read the original article.</p>
-                        <Button variant="outline" onClick={() => window.open(article.sourceUrl || article.slug, "_blank")} className="mt-4">
-                           View at {article.publisher?.name} <ExternalLink className="w-3.5 h-3.5 ml-2" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <div 
-                        className="prose prose-zinc dark:prose-invert max-w-none prose-p:text-[17px] prose-p:leading-[1.7] prose-headings:font-serif"
-                        dangerouslySetInnerHTML={{ __html: fullArticleHtml || "" }}
-                      />
+                {(article.heroImageCaption || article.heroImageCredit) && (
+                  <figcaption className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground border-b border-border/70 pb-2">
+                    <span className="font-reading italic">{article.heroImageCaption}</span>
+                    {article.heroImageCredit && (
+                      <span className="font-mono-tabular text-[11px] uppercase tracking-wider">
+                        Credit: {article.heroImageCredit}
+                      </span>
                     )}
-                  </div>
+                  </figcaption>
+                )}
+              </figure>
+            )}
+
+            {/* Print Reader Controls (when active) */}
+            {readerMode && (
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border border-foreground/25 bg-secondary/50 rounded-[2px]">
+                <span className="text-xs font-semibold uppercase tracking-[0.12em] text-foreground">
+                  Archival Print Reader
+                </span>
+                <div className="flex items-center gap-1.5" role="group" aria-label="Reading text size">
+                  {(["small", "medium", "large"] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setFontSize(sz)}
+                      className={`px-2.5 py-1 text-xs rounded-[2px] border capitalize ${
+                        fontSize === sz
+                          ? "bg-foreground text-background border-foreground font-semibold"
+                          : "border-border bg-card text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Article Body (Sanitized HTML in Source Serif 4) */}
+            <section
+              aria-label="Article text"
+              className={`${
+                readerMode
+                  ? "p-6 sm:p-10 border border-border bg-card rounded-[2px] max-w-[70ch]"
+                  : "max-w-[70ch]"
+              }`}
+            >
+              {fullContentLoading ? (
+                <div className="py-8 flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="w-4 h-4 animate-spin" /> Extracting full article text safely...
                 </div>
               ) : (
-                <div className="mb-8">
-                  <div className="flex items-center justify-between mb-3 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-3.5 h-3.5 rounded-full border border-current flex items-center justify-center font-bold" style={{ fontSize: "8px" }}>i</span>
-                      Insights by <span className="text-foreground font-bold">NewsPlatform AI</span>
-                    </span>
-                    <span className="cursor-pointer hover:underline flex items-center gap-1">
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
-                      Does this summary seem wrong?
-                    </span>
+                <div
+                  className={`font-reading ${fontSizeClass} text-foreground/95 space-y-4 editorial-dropcap [&_p]:mb-4 [&_h2]:font-display [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:mt-8 [&_h2]:mb-3 [&_h3]:font-display [&_h3]:text-xl [&_h3]:font-bold [&_h3]:mt-6 [&_h3]:mb-2 [&_blockquote]:border-y [&_blockquote]:border-border [&_blockquote]:py-3 [&_blockquote]:my-5 [&_blockquote]:px-4 [&_blockquote]:italic [&_blockquote]:text-muted-foreground [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6 [&_a]:text-primary [&_a]:underline`}
+                  dangerouslySetInnerHTML={{ __html: safeHtml }}
+                />
+              )}
+
+              {article.sourceUrl && (
+                <div className="mt-6 pt-4 border-t border-border flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs text-muted-foreground">
+                    Original dispatch published by <strong className="text-foreground">{article.publisher?.name}</strong>
+                  </span>
+                  <a
+                    href={article.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-primary hover:underline"
+                  >
+                    Read at Source <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              )}
+              {articleHighlights.length > 0 && (
+                <div className="mt-6 pt-5 border-t border-border space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-foreground flex items-center gap-1.5">
+                      <Highlighter className="w-3.5 h-3.5 text-primary" /> Your Captured Excerpts ({articleHighlights.length})
+                    </h3>
+                    <Link href="/dossiers" className="text-xs font-semibold text-primary hover:underline">
+                      Open Dossiers
+                    </Link>
                   </div>
-                  <ul className="space-y-4 text-[15px] leading-relaxed pl-5 list-disc text-foreground/90 font-medium marker:text-primary">
-                    {article.aiInsights && article.aiInsights.length > 0 ? (
-                      (article.aiInsights as string[]).map((point, i) => (
-                         <li key={i} className="animate-in fade-in slide-in-from-left-2 duration-500" style={{ animationDelay: `${i * 100}ms` }}>
-                          {point}
-                        </li>
-                      ))
-                    ) : (
-                      getSummaryPoints(
-                        article,
-                        sources.total,
-                        sources.left > sources.right && sources.left > sources.center ? "Left-leaning" : 
-                        sources.right > sources.left && sources.right > sources.center ? "Right-leaning" : "Centrist"
-                      ).map((point, i) => (
-                        <li key={i}>{point}</li>
-                      ))
-                    )}
-                  </ul>
-                  <div className="mt-8 p-6 bg-secondary/20 rounded-xl border border-border/50 text-center">
-                    <p className="text-sm text-muted-foreground mb-4">Click below to read the full story within our premium reader.</p>
-                    <a href={article.sourceUrl || "#"} target="_blank" rel="noopener noreferrer">
-                      <Button className="font-bold">Read Full Article on Source</Button>
-                    </a>
+                  <div className="space-y-2.5">
+                    {articleHighlights.map((h) => (
+                      <div key={h.id} className="border border-border bg-secondary/40 p-3 rounded-[2px] flex items-start justify-between gap-3">
+                        <div className="space-y-1 text-xs">
+                          <blockquote className="font-reading italic text-foreground">“{h.quoteText}”</blockquote>
+                          {h.note && <p className="text-muted-foreground">Note: {h.note}</p>}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => deleteHighlightMutation.mutate(h.id)}
+                          aria-label="Delete highlight"
+                          className="text-muted-foreground hover:text-destructive p-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
-            </div>
+            </section>
 
-            {/* ── SOURCE LIST (the key Ground News feature) ── */}
-            <div className="border-t pt-6">
-              <div className="flex items-center gap-8 mb-6">
-                <h2 className="text-[22px] font-bold">{sources.total} Articles</h2>
-                
-                {/* Tabs: All / Left / Center / Right */}
-                <div className="flex items-center gap-6">
-                  {([
-                    { key: "all",    label: `All`,    count: null },
-                    { key: "left",   label: `Left`,   count: sources.left   },
-                    { key: "center", label: `Center`, count: sources.center },
-                    { key: "right",  label: `Right`,  count: sources.right  },
-                  ] as const).map((tab) => (
-                    <button
-                      key={tab.key}
-                      onClick={() => setSourceTab(tab.key)}
-                      className={`flex items-center gap-1.5 text-[13px] pb-1 border-b-[3px] transition-colors ${
-                        sourceTab === tab.key
-                          ? tab.key === "left" ? "border-blue-500 font-bold" : tab.key === "center" ? "border-violet-500 font-bold" : tab.key === "right" ? "border-red-500 font-bold" : "border-foreground font-bold"
-                          : "border-transparent text-muted-foreground hover:text-foreground font-medium"
-                      }`}
-                      data-testid={`source-tab-${tab.key}`}
-                    >
-                      {tab.label}
-                      {tab.count !== null && <span className="text-[9px] bg-secondary text-muted-foreground font-bold rounded-full px-1.5 py-0.5">{tab.count}</span>}
-                    </button>
-                  ))}
+            {/* Visual Story Intelligence: What Happened, Claims Matrix, Timeline, Coverage & Map */}
+            {intelligence && <EventIntelligencePanel report={intelligence} />}
+
+            {/* Deterministic Story Forensics & Rhetoric Transparency Audit */}
+            {forensics && (
+              <section aria-label="Story Forensics and Evidence Consensus" className="border border-border bg-card p-5 sm:p-6 rounded-[2px] space-y-5" data-testid="section-story-forensics">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
+                  <div>
+                    <p className="text-[10px] font-mono-tabular uppercase tracking-[0.14em] text-primary">
+                      Deterministic Claim Verification · Zero AI Guessing
+                    </p>
+                    <h2 className="font-display text-2xl font-bold flex items-center gap-2 mt-0.5">
+                      <FileCheck2 className="w-5 h-5 text-primary" />
+                      {intelligence ? "Factuality Weighting & Rhetoric Audit" : "Consensus vs. Contested Framing"}
+                    </h2>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono-tabular">
+                    <span className="px-2.5 py-1 border border-border bg-secondary/50 font-semibold rounded-[2px]">
+                      {forensics.evidenceQualityLabel}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {forensics.highFactualitySources}/{forensics.totalSources} High-Factuality ({forensics.highFactualityPercent}%)
+                    </span>
+                  </div>
                 </div>
-                
-                <div className="flex-1" />
-                <div className="flex items-center gap-3">
-                  <button className="text-muted-foreground hover:text-foreground"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></button>
-                  <button className="text-muted-foreground hover:text-foreground"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></button>
-                </div>
-              </div>
 
-              {/* Primary article source */}
-              <div className="border border-card-border rounded p-4 mb-3 bg-card">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <PublisherAvatar name={article.publisher?.name ?? "??"} size="xs" />
-                    <span className="text-xs font-bold">{article.publisher?.name}</span>
-                    {article.publisher?.biasRating && <BiasChip bias={article.publisher.biasRating} size="xs" />}
-      {/* Ground AI Insight Engine Section */}
-      <section id="ai-insights" className="mb-12">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-2 bg-purple-100 rounded-lg">
-            <Sparkles className="w-6 h-6 text-purple-600" />
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold text-gray-900">Ground AI Insights</h2>
-            <p className="text-sm text-gray-500">Synthesized perspectives from {allSources.length} global sources</p>
-          </div>
-        </div>
-
-        <div className="bg-gradient-to-br from-white to-purple-50 rounded-2xl border border-purple-100 shadow-sm overflow-hidden">
-          <div className="p-8">
-            <div className="space-y-4">
-              {(article.aiInsights as string[] || []).map((insight, idx) => (
-                <div key={idx} className="flex gap-4 group">
-                  <div className="mt-1.5 w-1.5 h-1.5 rounded-full bg-purple-400 shrink-0 group-hover:scale-150 transition-transform" />
-                  <p className="text-gray-700 leading-relaxed text-lg">{insight}</p>
-                </div>
-              ))}
-              {(!article.aiInsights || (article.aiInsights as string[]).length === 0) && (
-                <p className="text-gray-500 italic">Waiting for more sources to synthesize insights...</p>
-              )}
-            </div>
-            
-            <div className="mt-8 pt-6 border-t border-purple-100 flex items-center justify-between text-sm text-purple-600 font-medium">
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" /> Balanced Perspective Engine Active
-              </span>
-              <button className="hover:underline">How this works?</button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Coverage Distribution */}
-      <section className="mb-16">
-        <h3 className="text-lg font-semibold mb-6 flex items-center gap-2">
-          <Scale className="w-5 h-5 text-blue-600" />
-          Media Bias Distribution
-        </h3>
-        <div className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm">
-          <div className="flex h-4 w-full rounded-full overflow-hidden bg-gray-100 mb-6">
-            <div 
-              style={{ width: `${(biasStats.left / allSources.length) * 100}%` }} 
-              className="bg-blue-500 transition-all duration-1000"
-              title={`Left: ${biasStats.left}`}
-            />
-            <div 
-              style={{ width: `${(biasStats.center / allSources.length) * 100}%` }} 
-              className="bg-gray-400 transition-all duration-1000"
-              title={`Center: ${biasStats.center}`}
-            />
-            <div 
-              style={{ width: `${(biasStats.right / allSources.length) * 100}%` }} 
-              className="bg-red-500 transition-all duration-1000"
-              title={`Right: ${biasStats.right}`}
-            />
-          </div>
-          
-          <div className="grid grid-cols-3 gap-4">
-            <div className="text-center">
-              <div className="text-2xl font-bold text-blue-600">{Math.round((biasStats.left / allSources.length) * 100)}%</div>
-              <div className="text-xs text-gray-500 font-medium uppercase tracking-wider">Left</div>
-            </div>
-            <div className="text-center border-x border-gray-100">
-              <div className="text-2xl font-bold text-gray-600">{Math.round((biasStats.center / allSources.length) * 100)}%</div>
-              <div className="text-xs text-gray-500 font-medium uppercase tracking-wider">Center</div>
-            </div>
-            <div className="text-center">
-              <div className="text-2xl font-bold text-red-600">{Math.round((biasStats.right / allSources.length) * 100)}%</div>
-              <div className="text-xs text-gray-500 font-medium uppercase tracking-wider">Right</div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Full Source Discovery List */}
-      <section id="full-coverage">
-        <div className="flex items-center justify-between mb-8">
-          <h2 className="text-2xl font-bold text-gray-900">Full Coverage</h2>
-          <div className="text-sm text-gray-500 font-medium">
-            Showing <span className="text-gray-900">{allSources.length}</span> sources
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {allSources.map((source, idx) => (
-            <a 
-              key={source.id} 
-              href={source.url} 
-              target="_blank" 
-              rel="noopener noreferrer"
-              className="group bg-white p-5 rounded-xl border border-gray-100 hover:border-gray-300 hover:shadow-md transition-all flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center overflow-hidden">
-                      {(() => {
-                        let hostname = "example.com";
-                        try {
-                          if (source.url && source.url !== "#") {
-                            hostname = new URL(source.url).hostname;
-                          }
-                        } catch (e) {}
-                        
-                        return (
-                          <img 
-                            src={`https://www.google.com/s2/favicons?sz=64&domain=${hostname}`} 
-                            alt={source.sourceName}
-                            className="w-6 h-6"
-                            onError={(e) => (e.currentTarget.style.display = 'none')}
-                          />
-                        );
-                      })()}
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-gray-900 group-hover:text-blue-600 transition-colors uppercase text-xs tracking-tight">
-                        {source.sourceName}
-                      </h4>
-                      <p className="text-[10px] text-gray-400 font-mono truncate max-w-[120px]">
-                        {(() => {
-                          try {
-                            return (source.url && source.url !== "#") ? new URL(source.url).hostname : "source.com";
-                          } catch (e) {
-                            return "source.com";
-                          }
-                        })()}
+                {/* Factuality-Weighted vs Raw Spectrum Notice */}
+                {forensics.totalSources >= 2 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 border border-border/70 bg-secondary/25 rounded-[2px] text-xs">
+                    <div className="space-y-1.5">
+                      <p className="font-semibold uppercase tracking-wider text-[10px] text-muted-foreground flex items-center gap-1">
+                        <BarChart3 className="w-3.5 h-3.5 text-primary" /> Factuality-Weighted Spectrum
                       </p>
+                      <BiasBar
+                        leftPercent={forensics.factualityWeightedBias.leftPercent}
+                        centerPercent={forensics.factualityWeightedBias.centerPercent}
+                        rightPercent={forensics.factualityWeightedBias.rightPercent}
+                        height="sm"
+                        showLabels
+                      />
                     </div>
-                  </div>
-                  <div className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-widest ${
-                    source.bias === 'left' ? 'bg-blue-50 text-blue-600 border border-blue-100' :
-                    source.bias === 'right' ? 'bg-red-50 text-red-600 border border-red-100' :
-                    'bg-gray-100 text-gray-600 border border-gray-200'
-                  }`}>
-                    {source.bias}
-                  </div>
-                </div>
-                <h5 className="text-sm font-medium text-gray-800 line-clamp-2 leading-snug mb-4 h-10 group-hover:underline">
-                  {source.title}
-                </h5>
-              </div>
-              
-              <div className="flex items-center justify-between py-3 border-t border-gray-50 mt-auto">
-                <div className="flex items-center gap-1.5">
-                  <span className={`w-2 h-2 rounded-full ${
-                    source.factuality === 'very_high' || source.factuality === 'high' ? 'bg-green-500' :
-                    source.factuality === 'mixed' ? 'bg-yellow-500' : 'bg-red-500'
-                  }`} />
-                  <span className="text-[10px] font-bold text-gray-500 uppercase tracking-tighter">
-                    {source.factuality?.replace('_', ' ') || 'unknown'} Reliability
-                  </span>
-                </div>
-                <div className="text-[10px] text-gray-400 font-medium">
-                  {formatDistanceToNow(new Date(source.publishedAt), { addSuffix: true })}
-                </div>
-              </div>
-            </a>
-          ))}
-        </div>
-      </section>
-                  </div>
-                  <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                    <span className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 font-semibold px-1 rounded">Primary</span>
-                    {article.publishedAt && <span>{formatDistanceToNow(new Date(article.publishedAt), { addSuffix: true })}</span>}
-                  </div>
-                </div>
-                <div className="flex gap-1.5 mb-2 text-[10px] text-muted-foreground">
-                  <span>Ownership: <span className="font-semibold text-foreground">{article.publisher?.ownerName || article.publisher?.name}</span></span>
-                  <span>·</span>
-                  <span>Factuality: <span className={`font-semibold ${
-                    article.publisher?.factualityRating === "very_high" ? "text-green-600" :
-                    article.publisher?.factualityRating === "high" ? "text-blue-600" :
-                    article.publisher?.factualityRating === "mixed" ? "text-amber-600" :
-                    article.publisher?.factualityRating === "low" ? "text-orange-600" :
-                    article.publisher?.factualityRating === "very_low" ? "text-red-600" : "text-muted-foreground"
-                  }`}>{(article.publisher?.factualityRating || "unknown").replace("_", " ").toUpperCase()}</span></span>
-                </div>
-                <p className="text-sm font-bold line-clamp-2 mb-1">{article.title}</p>
-                <p className="text-xs text-muted-foreground line-clamp-2">{article.excerpt}</p>
-                <div className="mt-3 flex items-center justify-between">
-                  <div className="w-32">
-                    <BiasBar left={biasNums.left} center={biasNums.center} right={biasNums.right} size="xs" />
-                  </div>
-                  <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
-                    Read Full Article <ExternalLink className="w-2.5 h-2.5 ml-0.5" />
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-6 mt-6">
-                {isDiscoveringSources ? (
-                  <div className="py-12 text-center">
-                    <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto mb-3" />
-                    <p className="text-sm text-muted-foreground font-medium">Discovering sources across the web...</p>
-                  </div>
-                ) : filteredSources.length > 0 ? (
-                  filteredSources.slice(0, visibleCount).map((source: any) => (
-                    <div key={source.id} className="group relative border-b border-border/40 pb-6 last:border-0">
-                      <div className="flex items-start justify-between mb-2">
-                        <div className="flex items-center gap-2">
-                          <PublisherAvatar name={source.source_name ?? "Unknown"} size="xs" />
-                          <span className="text-xs font-bold text-foreground/90">{source.source_name || "Unknown Source"}</span>
-                          <BiasChip bias={source.bias_label?.toLowerCase() || "center"} size="xs" />
-                        </div>
-                        <div className="flex items-center gap-2">
-                           <span className="text-[10px] text-muted-foreground bg-secondary/50 px-1.5 py-0.5 rounded">{source.factuality || "UNKNOWN"}</span>
-                        </div>
-                      </div>
-                      <a href={source.source_url} target="_blank" rel="noopener noreferrer" className="block hover:opacity-80 transition-opacity">
-                        <h4 className="text-lg font-bold leading-tight mb-2 tracking-tight">{source.article_title}</h4>
-                        <p className="text-[14px] text-muted-foreground line-clamp-2 leading-relaxed mb-3">{source.snippet}</p>
-                      </a>
-                      <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-                        <div className="flex items-center gap-3">
-                          <span>{source.published_at ? formatDistanceToNow(new Date(source.published_at), { addSuffix: true }) : "recently"}</span>
-                          <span>·</span>
-                          <span>Similarity: {Math.round((source.similarity || 0) * 100)}%</span>
-                        </div>
-                        <a href={source.source_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center gap-1">
-                          Full Article <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="py-12 text-center bg-secondary/20 rounded-xl border border-dashed border-border">
-                    <p className="text-sm font-medium text-muted-foreground">No {sourceTab !== "all" ? sourceTab : ""} coverage found for this specific story.</p>
-                    <Button variant="ghost" onClick={() => setSourceTab("all")} className="mt-2 text-primary font-bold">View All Coverage</Button>
+                    <p className="text-muted-foreground leading-relaxed self-center">
+                      Weights wire services &amp; Very High Factuality outlets higher than mixed/opinion commentary to prevent false equivalency.
+                    </p>
                   </div>
                 )}
+
+                {/* Consensus Claims List (only shown as fallback if intelligence payload absent) */}
+                {!intelligence && forensics.consensusClaims.length > 0 && (
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                      Corroborated Statements Across Outlets
+                    </h3>
+                    <ul className="space-y-3">
+                      {forensics.consensusClaims.map((claim, idx) => (
+                        <li key={idx} className="p-3.5 border border-border/80 bg-background rounded-[2px] space-y-2">
+                          <div className="flex items-start gap-2.5">
+                            <span className="font-mono-tabular text-xs font-bold text-primary mt-0.5">
+                              0{idx + 1}
+                            </span>
+                            <p className="text-sm font-reading leading-relaxed text-foreground">
+                              {claim.statement}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 pl-6 text-[11px]">
+                            <span className="font-mono-tabular uppercase tracking-wider text-muted-foreground">
+                              {claim.confidence === "cross_camp"
+                                ? "Cross-Camp Consensus:"
+                                : claim.corroborationCount > 1
+                                ? `Corroborated (${claim.corroborationCount}):`
+                                : "Reported by:"}
+                            </span>
+                            {claim.supportingOutlets.map((s, si) => (
+                              <span key={si} className="inline-flex items-center gap-1 font-medium text-foreground">
+                                {s.publisher}
+                                <BiasChip bias={s.bias} size="xs" />
+                              </span>
+                            ))}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Rhetoric & Sourcing Audit */}
+                {forensics.sourceAudits.length > 0 && (
+                  <div className="space-y-2.5 pt-2 border-t border-border">
+                    <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                      Sourcing &amp; Rhetoric Transparency Audit
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs border-collapse">
+                        <thead>
+                          <tr className="border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground">
+                            <th className="py-2 pr-3 text-left font-semibold">Outlet</th>
+                            <th className="py-2 px-3 text-right font-semibold">Quotes</th>
+                            <th className="py-2 px-3 text-right font-semibold">Data Points</th>
+                            <th className="py-2 px-3 text-left font-semibold">Attribution</th>
+                            <th className="py-2 pl-3 text-left font-semibold">Headline/Copy Tone</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/60 font-mono-tabular">
+                          {forensics.sourceAudits.map((aud) => (
+                            <tr key={aud.articleId}>
+                              <td className="py-2 pr-3 font-sans font-semibold text-foreground">
+                                {aud.publisher}
+                              </td>
+                              <td className="py-2 px-3 text-right">{aud.namedQuotesCount}</td>
+                              <td className="py-2 px-3 text-right">{aud.numericFactsCount}</td>
+                              <td className="py-2 px-3 font-sans capitalize">{aud.attributionDensity}</td>
+                              <td className="py-2 pl-3 font-sans">
+                                <span className="capitalize">{aud.toneSignal.replace(/_/g, "-")}</span>
+                                {aud.loadedTermsFound.length > 0 && (
+                                  <span className="text-[11px] text-amber-800 dark:text-amber-300 ml-1.5">
+                                    ({aud.loadedTermsFound.slice(0, 2).join(", ")})
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Verbatim Left / Center / Right Headline Framing Comparison */}
+            {hasFramingComparison && framing && (
+              <section aria-label="Verbatim headline framing comparison" className="pt-2">
+                <div className="broadsheet-double-rule mb-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-2xl font-bold flex items-center gap-2">
+                      <Columns3 className="w-5 h-5 text-primary" />
+                      How Each Side Frames This Story
+                    </h2>
+                    <span className="text-[11px] font-mono-tabular uppercase tracking-wider text-muted-foreground">
+                      Verbatim Headlines
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {(
+                    [
+                      { key: "left", label: "Left Perspective", item: framing.left, accent: "border-t-[hsl(var(--bias-left))]" },
+                      { key: "center", label: "Center Perspective", item: framing.center, accent: "border-t-[hsl(var(--bias-center))]" },
+                      { key: "right", label: "Right Perspective", item: framing.right, accent: "border-t-[hsl(var(--bias-right))]" },
+                    ] as const
+                  ).map((col) => (
+                    <div
+                      key={col.key}
+                      className={`border border-border border-t-[3px] ${col.accent} bg-card p-4 rounded-[2px] flex flex-col justify-between`}
+                    >
+                      <div>
+                        <p className="text-[10px] font-sans font-bold uppercase tracking-[0.12em] text-muted-foreground mb-2">
+                          {col.label}
+                        </p>
+                        {col.item ? (
+                          <>
+                            <p className="font-display text-base font-bold leading-snug text-foreground mb-2">
+                              “{col.item.title}”
+                            </p>
+                            <p className="text-xs font-reading text-muted-foreground line-clamp-3">
+                              {col.item.excerpt}
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-xs italic text-muted-foreground py-4">
+                            No verified {col.key}-leaning outlet has published coverage on this cluster yet.
+                          </p>
+                        )}
+                      </div>
+                      {col.item && (
+                        <div className="mt-4 pt-3 border-t border-border/70 flex items-center justify-between text-xs">
+                          <span className="font-semibold text-foreground truncate">
+                            {col.item.publisher}
+                          </span>
+                          {col.item.id ? (
+                            <Link href={`/article/${col.item.id}`} className="text-primary font-medium hover:underline shrink-0">
+                              Open
+                            </Link>
+                          ) : (
+                            <a
+                              href={col.item.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary font-medium hover:underline shrink-0 inline-flex items-center gap-1"
+                            >
+                              Source <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Verbatim Attributed Cross-Desk Facts (No AI Hallucinations) */}
+            {discovered && discovered.key_facts.length > 0 && (
+              <section aria-label="Key reported facts" className="border border-border bg-card p-5 rounded-[2px]">
+                <div className="flex items-center justify-between pb-3 mb-4 border-b border-border">
+                  <h2 className="font-display text-xl font-bold">Verified Source Excerpts</h2>
+                  <span className="text-[10px] font-mono-tabular uppercase tracking-wider text-muted-foreground">
+                    Directly Attributed
+                  </span>
+                </div>
+                <ul className="space-y-3.5">
+                  {discovered.key_facts.map((kf, i) => (
+                    <li key={i} className="text-sm font-reading leading-relaxed flex gap-3">
+                      <span className="font-mono-tabular text-xs font-bold text-primary mt-0.5">
+                        0{i + 1}
+                      </span>
+                      <div className="space-y-1">
+                        <p className="text-foreground/95">{kf.fact}</p>
+                        <div className="flex items-center gap-2 text-xs font-sans">
+                          <span className="font-semibold text-muted-foreground">— {kf.publisher}</span>
+                          <BiasChip bias={kf.bias} size="xs" />
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {/* Full Source Coverage Table */}
+            <section aria-label="Coverage across newsrooms">
+              <div className="broadsheet-double-rule mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="font-display text-2xl font-bold">
+                    Coverage Ledger ({formatSourceCount(biasSummary.totalSources)})
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        value={sourceSearch}
+                        onChange={(e) => setSourceSearch(e.target.value)}
+                        placeholder="Filter outlets..."
+                        aria-label="Filter covering outlets"
+                        className="h-8 pl-8 w-44 text-xs rounded-sm bg-card"
+                      />
+                    </div>
+                    <div className="flex items-center border border-border rounded-[2px] overflow-hidden bg-card">
+                      {(["all", "left", "center", "right"] as const).map((b) => (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() => setSourceBiasFilter(b)}
+                          className={`px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+                            sourceBiasFilter === b
+                              ? "bg-foreground text-background"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {b}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              {filteredSources.length > visibleCount && (
-                <button 
-                  onClick={() => setVisibleCount(prev => prev + 12)}
-                  className="mt-8 px-6 py-2 text-xs font-bold border border-foreground rounded hover:bg-secondary transition-colors uppercase tracking-widest block mx-auto"
-                >
-                  Show More coverage ({filteredSources.length - visibleCount} remaining)
-                </button>
+              {sourcesLoading ? (
+                <div className="space-y-3">
+                  {[1, 2, 3].map((i) => (
+                    <Skeleton key={i} className="h-24 w-full rounded-sm" />
+                  ))}
+                </div>
+              ) : filteredSources.length === 0 ? (
+                <div className="p-6 border border-border bg-card rounded-[2px] text-center text-sm text-muted-foreground">
+                  No covering sources match the current spectrum or search filter.
+                </div>
+              ) : (
+                <div className="divide-y divide-border border border-border bg-card rounded-[2px]">
+                  {filteredSources.map((src, idx) => {
+                    const srcDate = parseDateSafe(src.published_at);
+                    return (
+                      <div key={`${src.publisher}-${idx}`} className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4 hover:bg-muted/30 transition-colors">
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          <PublisherAvatar name={src.publisher} bias={src.bias} size="sm" />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-bold text-foreground">{src.publisher}</span>
+                              <BiasChip bias={src.bias} size="xs" />
+                              <FactualityChip rating={src.factuality} />
+                              {src.ownerName && (
+                                <span className="text-[11px] text-muted-foreground">
+                                  Owner: {src.ownerName}
+                                </span>
+                              )}
+                            </div>
+                            <p className="font-display text-base font-bold leading-snug text-foreground">
+                              {src.title}
+                            </p>
+                            {src.excerpt && (
+                              <p className="text-xs font-reading text-muted-foreground line-clamp-2">
+                                {src.excerpt}
+                              </p>
+                            )}
+                            {srcDate && (
+                              <p className="font-mono-tabular text-[11px] text-muted-foreground">
+                                {formatDistanceToNow(srcDate, { addSuffix: true })}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="shrink-0 flex items-center gap-2">
+                          {src.id && src.id !== article.id ? (
+                            <Link href={`/article/${src.id}`}>
+                              <Button variant="outline" size="sm" className="h-8 rounded-sm text-xs">
+                                Read Hub
+                              </Button>
+                            </Link>
+                          ) : null}
+                          {src.url && src.url.startsWith("http") && (
+                            <a href={src.url} target="_blank" rel="noopener noreferrer">
+                              <Button variant="ghost" size="sm" className="h-8 rounded-sm text-xs gap-1">
+                                Source <ExternalLink className="w-3 h-3" />
+                              </Button>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-            </div>
+            </section>
+
+            {/* Privacy-Preserving Desk-Contextual Partner Placement */}
+            <ContextualPartnerSlot deskSlug={article.categories?.[0]?.slug || "default"} />
           </div>
 
-          {/* ── RIGHT: Coverage sidebar ── */}
-          <aside className="space-y-4">
-            {/* Coverage Details */}
-            <div className="bg-[#f0ece1] dark:bg-zinc-900 border border-card-border rounded p-4 text-[11px] font-medium text-foreground pb-5">
-              <h3 className="text-xs font-bold mb-3">Coverage Details</h3>
-              <div className="space-y-1.5">
-                <div className="flex justify-between items-center text-muted-foreground"><span className="text-zinc-600 dark:text-zinc-400">Total News Sources</span><span className="font-bold text-foreground">{sources.total}</span></div>
-                <div className="flex justify-between items-center text-muted-foreground"><span className="bias-left-text">Leaning Left</span><span className="font-bold">{sources.left}</span></div>
-                <div className="flex justify-between items-center text-muted-foreground"><span className="bias-right-text">Leaning Right</span><span className="font-bold">{sources.right}</span></div>
-                <div className="flex justify-between items-center text-muted-foreground"><span className="bias-center-text">Center</span><span className="font-bold">{sources.center}</span></div>
-                <div className="flex justify-between items-center pt-1 mt-1 border-t border-border/30"><span className="text-zinc-600 dark:text-zinc-400">Last Updated</span><span className="font-bold text-foreground">Recently</span></div>
-                <div className="flex justify-between items-center"><span className="text-zinc-600 dark:text-zinc-400">Bias Distribution</span><span className="font-bold text-foreground">{biasNums.left}% Left</span></div>
+          {/* Right 4 Columns: Spectrum Breakdown + Unlocked Factuality & Ownership Dossier */}
+          <aside className="lg:col-span-4 space-y-6">
+            {/* Cluster Bias Distribution Box */}
+            <div className="border border-border bg-card p-5 rounded-[2px] space-y-4">
+              <div className="flex items-center justify-between pb-2.5 border-b border-border">
+                <h2 className="text-xs font-sans font-bold uppercase tracking-[0.14em] text-foreground">
+                  Coverage Distribution
+                </h2>
+                <span className="font-mono-tabular text-xs text-muted-foreground">
+                  {formatSourceCount(biasSummary.totalSources)}
+                </span>
               </div>
+
+              <BiasBar
+                leftPercent={biasSummary.leftPercent}
+                centerPercent={biasSummary.centerPercent}
+                rightPercent={biasSummary.rightPercent}
+                isSingleSource={biasSummary.isSingleSource}
+                singleSourceBias={biasSummary.singleSourceBias}
+                height="lg"
+                showLabels
+                showMajority
+              />
+
+              {biasSummary.isSingleSource ? (
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Currently reported by a single indexed newsroom. As corroborating dispatches
+                  arrive, cross-spectrum metrics update automatically.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-border/70">
+                  {allSources.slice(0, 10).map((s, i) => (
+                    <PublisherAvatar key={`${s.publisher}-${i}`} name={s.publisher} bias={s.bias} size="xs" />
+                  ))}
+                </div>
+              )}
             </div>
 
-            {/* Bias Distribution Chart */}
-            <div className="bg-[#e4e1d6] dark:bg-zinc-800/50 rounded p-4">
-              <div className="flex items-center justify-between mb-1">
-                <h3 className="text-xs font-bold">Bias Distribution <ExternalLink className="w-3 h-3 inline pb-0.5 opacity-50"/></h3>
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            {/* Unlocked Publisher Factuality & Ownership Dossier (Zero Paywalls!) */}
+            <div className="border border-border bg-card p-5 rounded-[2px] space-y-4">
+              <div className="flex items-center justify-between pb-2.5 border-b border-border">
+                <h2 className="text-xs font-sans font-bold uppercase tracking-[0.14em] text-foreground">
+                  Source &amp; Ownership Dossier
+                </h2>
+                <Link href="/publishers" className="text-[11px] font-semibold text-primary hover:underline">
+                  Full Atlas
+                </Link>
               </div>
-              <p className="text-[10px] text-muted-foreground mb-4">
-                • {sources.total > 0 ? Math.round((sources.left / sources.total) * 100) : 0}% of the sources lean Left
+
+              <div className="flex items-center gap-3">
+                <PublisherAvatar name={article.publisher?.name || "LT"} bias={article.bias} size="md" />
+                <div>
+                  <h3 className="font-display text-lg font-bold leading-tight">
+                    {article.publisher?.name}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {article.publisher?.description || "Indexed international newsroom"}
+                  </p>
+                </div>
+              </div>
+
+              <dl className="divide-y divide-border/70 text-xs">
+                <div className="py-2.5 flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground">Editorial Lean</dt>
+                  <dd><BiasChip bias={article.publisher?.biasRating || article.bias} size="xs" /></dd>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground">Factuality Rating</dt>
+                  <dd>
+                    {article.publisher?.factualityRating ? (
+                      <FactualityChip rating={article.publisher.factualityRating} />
+                    ) : (
+                      <span className="font-medium text-foreground">Standard Review</span>
+                    )}
+                  </dd>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground inline-flex items-center gap-1">
+                    <Building2 className="w-3.5 h-3.5" /> Ownership
+                  </dt>
+                  <dd className="font-semibold text-foreground text-right">
+                    {article.publisher?.ownerName || "Independent"}
+                    {article.publisher?.ownerType && (
+                      <span className="block text-[10px] font-normal uppercase tracking-wider text-muted-foreground">
+                        {article.publisher.ownerType}
+                      </span>
+                    )}
+                  </dd>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground inline-flex items-center gap-1">
+                    <Globe2 className="w-3.5 h-3.5" /> Jurisdiction
+                  </dt>
+                  <dd className="font-mono-tabular font-medium text-foreground">
+                    {article.publisher?.country || "GLOBAL"} · {(article.publisher?.language || "en").toUpperCase()}
+                  </dd>
+                </div>
+              </dl>
+
+              {article.publisher?.website && (
+                <a
+                  href={article.publisher.website}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block w-full text-center py-2 border border-border hover:border-foreground/40 text-xs font-semibold uppercase tracking-wider rounded-[2px] transition-colors"
+                >
+                  Inspect Publisher Website
+                </a>
+              )}
+            </div>
+
+            {/* Accountability & Editorial Charter Box */}
+            <div className="border border-foreground/20 bg-secondary/45 p-5 rounded-[2px] space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em]">
+                <ShieldCheck className="w-4 h-4 text-primary" />
+                Accountability Guarantee
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Spot an inaccuracy, misattributed quote, or questionable bias tag? Submit a formal
+                note directly to our Managing Editor review queue.
               </p>
-              
-              <div className="grid grid-cols-3 gap-1.5 mb-2 h-[200px] items-end pb-2 border-b border-border/50">
-                <div className="flex flex-col items-center gap-1 relative h-full justify-end">
-                  <div className="absolute inset-0 bg-blue-500/10 rounded-t-sm pointer-events-none border-x border-t border-blue-500/20" style={{height: `${Math.max(10, biasNums.left)}%`, top: "auto", bottom: 0}}></div>
-                  {allStoryArticles.filter((a: any) => a.bias === "left").slice(0, 5).map((a: any) => (
-                    <div key={a.id} className="w-5 h-5 rounded-full bg-blue-600 border border-blue-400 text-[8px] flex items-center justify-center font-bold z-10 text-white shadow-sm overflow-hidden" title={a.publisher?.name}>
-                      {a.publisher?.logoUrl ? <img src={a.publisher.logoUrl} alt="" className="w-full h-full object-cover" /> : a.publisher?.name?.[0]}
-                    </div>
-                  ))}
-                  {sources.left > 5 && (
-                    <div className="w-5 h-5 rounded-full bg-blue-700 border border-blue-400 text-[7px] flex items-center justify-center font-bold z-10 text-white shadow-sm italic">
-                      +{sources.left - 5}
-                    </div>
-                  )}
-                  <span className="text-[9px] font-bold mt-1 text-blue-700 dark:text-blue-400 uppercase">Left</span>
-                </div>
-                
-                <div className="flex flex-col items-center gap-1 relative h-full justify-end">
-                  <div className="absolute inset-0 bg-zinc-500/10 rounded-t-sm pointer-events-none border-x border-t border-zinc-500/20" style={{height: `${Math.max(10, biasNums.center)}%`, top: "auto", bottom: 0}}></div>
-                  {allStoryArticles.filter((a: any) => a.bias === "center").slice(0, 5).map((a: any) => (
-                    <div key={a.id} className="w-5 h-5 rounded-full bg-zinc-600 border border-zinc-400 text-[8px] flex items-center justify-center font-bold z-10 text-white shadow-sm overflow-hidden" title={a.publisher?.name}>
-                       {a.publisher?.logoUrl ? <img src={a.publisher.logoUrl} alt="" className="w-full h-full object-cover" /> : a.publisher?.name?.[0]}
-                    </div>
-                  ))}
-                  {sources.center > 5 && (
-                    <div className="w-5 h-5 rounded-full bg-zinc-700 border border-zinc-400 text-[7px] flex items-center justify-center font-bold z-10 text-white shadow-sm italic">
-                      +{sources.center - 5}
-                    </div>
-                  )}
-                  <span className="text-[9px] font-bold mt-1 text-zinc-700 dark:text-zinc-400 uppercase">Center</span>
-                </div>
-
-                <div className="flex flex-col items-center gap-1 relative h-full justify-end">
-                  <div className="absolute inset-0 bg-red-500/10 rounded-t-sm pointer-events-none border-x border-t border-red-500/20" style={{height: `${Math.max(10, biasNums.right)}%`, top: "auto", bottom: 0}}></div>
-                  {allStoryArticles.filter((a: any) => a.bias === "right").slice(0, 5).map((a: any) => (
-                    <div key={a.id} className="w-5 h-5 rounded-full bg-red-600 border border-red-400 text-[8px] flex items-center justify-center font-bold z-10 text-white shadow-sm overflow-hidden" title={a.publisher?.name}>
-                       {a.publisher?.logoUrl ? <img src={a.publisher.logoUrl} alt="" className="w-full h-full object-cover" /> : a.publisher?.name?.[0]}
-                    </div>
-                  ))}
-                  {sources.right > 5 && (
-                    <div className="w-5 h-5 rounded-full bg-red-700 border border-red-400 text-[7px] flex items-center justify-center font-bold z-10 text-white shadow-sm italic">
-                      +{sources.right - 5}
-                    </div>
-                  )}
-                  <span className="text-[9px] font-bold mt-1 text-red-700 dark:text-red-400 uppercase">Right</span>
-                </div>
+              <div className="flex items-center gap-3 pt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setReportOpen(true)}
+                  className="rounded-sm text-xs h-8 bg-card"
+                >
+                  <Flag className="w-3.5 h-3.5 mr-1.5" /> Flag an Issue
+                </Button>
+                <Link href="/methodology" className="text-xs font-semibold text-primary hover:underline">
+                  Editorial Charter
+                </Link>
               </div>
-
-              <div className="text-[9px] text-muted-foreground mt-4 text-center italic">
-                Scanning across {sources.total} global coverage points...
-              </div>
-            </div>
-
-            {/* Narrative Shift Visualization */}
-            <NarrativeShift history={article.biasHistory as any[]} />
-
-            {/* Factuality - PREMIUM */}
-            <div className="bg-[#f0ece1] dark:bg-zinc-900 border border-card-border rounded p-4">
-              <div className="flex items-center justify-between mb-1">
-                <h3 className="text-xs font-bold flex items-center gap-1">Factuality <svg className="w-3 h-3 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></h3>
-                <Lock className="w-3 h-3 text-muted-foreground" />
-              </div>
-              <p className="text-[9px] text-muted-foreground mb-3">To view factuality data please <a href="#" className="underline">Upgrade to Premium</a></p>
-              
-              <div className="space-y-1.5 opacity-40 blur-[1px]">
-                 <div className="h-5 bg-zinc-300 dark:bg-zinc-700 w-full" />
-                 <div className="h-5 bg-zinc-300 dark:bg-zinc-700 w-3/4" />
-              </div>
-            </div>
-
-            {/* Ownership - PREMIUM */}
-            <div className="bg-[#f0ece1] dark:bg-zinc-900 border border-card-border rounded p-4">
-               <div className="flex items-center justify-between mb-1">
-                <h3 className="text-xs font-bold flex items-center gap-1">Ownership <svg className="w-3 h-3 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></h3>
-                <Lock className="w-3 h-3 text-muted-foreground" />
-              </div>
-              <p className="text-[9px] text-muted-foreground mb-3">To view ownership data please <a href="#" className="underline">Upgrade to Vantage</a></p>
-              
-              <div className="flex gap-1 h-2 rounded overflow-hidden opacity-40 blur-[1px]">
-                 <div className="w-[40%] bg-blue-300" />
-                 <div className="w-[25%] bg-blue-200" />
-                 <div className="w-[20%] bg-red-200" />
-                 <div className="w-[15%] bg-stone-300" />
-              </div>
-            </div>
-
-            {/* Similar News Topics */}
-            <div className="bg-card border border-card-border rounded p-4">
-              <h3 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-3">Similar News Topics</h3>
-              <div className="space-y-2">
-                {(allData ?? []).slice(0, 4).map((a: ArticleWithDetails) => (
-                  <div key={a.id} className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 flex-1 min-w-0">
-                      <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-black text-white flex-shrink-0 ${
-                        a.bias === "left" ? "bg-blue-500" : a.bias === "right" ? "bg-red-500" : "bg-violet-500"
-                      }`}>
-                        {a.publisher?.name?.[0]}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold line-clamp-1">{a.categories?.[0]?.name ?? "News"}</p>
-                        <p className="text-[10px] text-muted-foreground">{a.publisher?.name}</p>
-                      </div>
-                    </div>
-                    <button className="text-muted-foreground hover:text-foreground ml-2 flex-shrink-0">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                      </svg>
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <button className="w-full mt-3 py-2 text-xs font-semibold border border-border rounded hover:bg-secondary transition-colors">
-                Show All
-              </button>
             </div>
           </aside>
         </div>
 
-        {/* ── PHASE 9: DIVERSIFIED DISCOVERY SECTIONS ── */}
-        <div className="mt-16 border-t border-border pt-12 space-y-16">
-          
-          {/* Section 1: Inside the Category (Grid) */}
-          {categoryDataResult?.articles && categoryDataResult.articles.length > 0 && (
-            <section>
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-bold tracking-tight">Inside {article.categories?.[0]?.name || "this category"}</h2>
-                <Button variant="ghost" className="text-xs font-bold uppercase tracking-widest text-muted-foreground flex items-center gap-1">
-                  View Category Feed <ArrowLeft className="w-3 h-3 rotate-180" />
-                </Button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {categoryDataResult.articles.filter((a: ArticleWithDetails) => a.id !== id).slice(0, 3).map((a: ArticleWithDetails) => (
-                  <StoryCard key={a.id} article={a} variant="standard" />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Section 2: The Blindspot (Featured Card) */}
-          {blindspotDataResult && (
-            <section className="bg-zinc-950 text-white rounded-xl p-8 relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-64 h-64 bg-primary/20 blur-[100px] rounded-full -mr-32 -mt-32" />
-              <div className="relative z-10 flex flex-col lg:flex-row gap-8 items-center">
-                <div className="flex-1">
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-[10px] font-black uppercase tracking-widest mb-4">
-                    <div className="w-1.5 h-1.5 bg-yellow-400 rounded-full animate-pulse" />
-                    Recommended Blindspot
-                  </div>
-                  <h2 className="text-3xl font-bold mb-4 leading-tight">Step outside your bias bubble</h2>
-                  <p className="text-zinc-400 text-sm mb-6 max-w-xl">
-                    Our AI identified this story being heavily reported by sources you rarely read. 
-                    Expand your perspective by exploring this highly-discussed topic among contrasting viewpoints.
-                  </p>
-                  <Button variant="outline" className="text-white border-white/20 hover:bg-white/10" onClick={() => setLocation(`/article/${blindspotDataResult.leftBlindspot?.[0]?.id || blindspotDataResult.rightBlindspot?.[0]?.id}`)}>
-                    Explore Blindspot Feed
-                  </Button>
+        {/* Bottom Contextual Recirculation: Inside [Desk] & More from [Publisher] */}
+        {(insideCategory.length > 0 || moreFromPublisher.length > 0) && (
+          <div className="mt-14 pt-8 border-t border-border space-y-12">
+            {insideCategory.length > 0 && (
+              <section>
+                <div className="broadsheet-double-rule mb-5 flex items-center justify-between">
+                  <h2 className="font-display text-2xl font-bold">Inside {categoryName}</h2>
+                  <Link
+                    href={`/?category=${encodeURIComponent(article.categories?.[0]?.slug || "")}`}
+                    className="text-xs font-semibold uppercase tracking-wider text-primary hover:underline"
+                  >
+                    View Desk
+                  </Link>
                 </div>
-                <div className="w-full lg:w-[400px] transform hover:scale-[1.02] transition-transform duration-500">
-                  {blindspotDataResult.leftBlindspot?.[0] && (
-                    <StoryCard article={blindspotDataResult.leftBlindspot[0]} variant="standard" />
-                  )}
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* Section 3: More from Publisher (Horizontal Carousel) */}
-          {publisherDataResult?.articles && publisherDataResult.articles.length > 0 && (
-            <section>
-              <div className="flex items-center justify-between mb-6">
-                <div className="flex items-center gap-3">
-                  {article.publisher?.logoUrl && <img src={article.publisher.logoUrl} className="w-6 h-6 rounded-full" alt="" />}
-                  <h2 className="text-xl font-bold tracking-tight">More from {article.publisher?.name}</h2>
-                </div>
-              </div>
-              <div className="overflow-hidden" ref={emblaRef}>
-                <div className="flex gap-6">
-                  {publisherDataResult.articles.filter((a: ArticleWithDetails) => a.id !== id).map((a: ArticleWithDetails) => (
-                    <div key={a.id} className="flex-[0_0_280px] min-w-0">
-                      <StoryCard article={a} variant="standard" />
-                    </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {insideCategory.map((a) => (
+                    <StoryCard key={a.id} article={a} variant="featured" />
                   ))}
                 </div>
-              </div>
-            </section>
-          )}
+              </section>
+            )}
 
-          {/* Section 4: Global Perspectives (Text Index) */}
-          <section className="grid grid-cols-1 md:grid-cols-3 gap-12 pt-8 border-t border-border/50">
-            <div>
-              <h3 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-4">Top in World</h3>
-              <div className="space-y-3">
-                {(allData ?? []).slice(0, 5).map((a: ArticleWithDetails) => (
-                  <a key={a.id} onClick={() => setLocation(`/article/${a.id}`)} className="block group cursor-pointer">
-                    <p className="text-xs font-bold leading-snug group-hover:text-primary transition-colors">{a.title}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-[10px] text-muted-foreground">{a.publisher?.name}</span>
-                      <BiasChip bias={a.bias} size="xs" />
-                    </div>
-                  </a>
-                ))}
-              </div>
-            </div>
-            <div>
-              <h3 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-4">Trending Today</h3>
-              <div className="space-y-3">
-                {(allData ?? []).slice(5, 10).map((a: ArticleWithDetails) => (
-                  <a key={a.id} onClick={() => setLocation(`/article/${a.id}`)} className="block group cursor-pointer">
-                    <p className="text-xs font-bold leading-snug group-hover:text-primary transition-colors">{a.title}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-[10px] text-muted-foreground">{a.publisher?.name}</span>
-                      <BiasChip bias={a.bias} size="xs" />
-                    </div>
-                  </a>
-                ))}
-              </div>
-            </div>
-            <div className="bg-secondary/20 rounded-xl p-6 border border-border/50">
-              <h3 className="text-xs font-black uppercase tracking-widest mb-4">Daily Edition</h3>
-              <p className="text-xs text-muted-foreground mb-4 leading-relaxed">
-                Get more from every story with our personalized briefing. No algorithms, just the facts from all sides.
-              </p>
-              <div className="flex gap-2">
-                <input className="flex-1 bg-background border border-border rounded px-3 py-1.5 text-xs" placeholder="email@example.com" />
-                <Button size="sm">Join</Button>
-              </div>
-            </div>
-          </section>
+            {moreFromPublisher.length > 0 && (
+              <section>
+                <div className="broadsheet-double-rule mb-5">
+                  <h2 className="font-display text-2xl font-bold">
+                    More from {article.publisher?.name}
+                  </h2>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {moreFromPublisher.map((a) => (
+                    <StoryCard key={a.id} article={a} variant="featured" />
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+      </main>
 
-        </div>
-      </div>
+      {/* Reader Error / Bias Report Modal */}
+      <Dialog open={reportOpen} onOpenChange={setReportOpen}>
+        <DialogContent className="sm:max-w-[460px] rounded-sm bg-card border-foreground/20">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl font-bold">
+              Report an Error or Bias Concern
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Submissions go directly to the Managing Editor desk. Verified corrections are
+              published transparently at the top of the dispatch.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              reportMutation.mutate();
+            }}
+            className="space-y-4 mt-2"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="report-type" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Issue Category
+              </Label>
+              <Select
+                value={reportType}
+                onValueChange={(v) => setReportType(v as ArticleReportType)}
+              >
+                <SelectTrigger id="report-type" className="rounded-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="factual_error">Factual Error or Misquote</SelectItem>
+                  <SelectItem value="bias_concern">Bias Classification Dispute</SelectItem>
+                  <SelectItem value="missing_context">Missing Primary Context</SelectItem>
+                  <SelectItem value="broken_source">Broken or Misattributed Source</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="report-details" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Specific Evidence or Clarification (min. 10 characters)
+              </Label>
+              <Textarea
+                id="report-details"
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                placeholder="Describe the discrepancy and cite any primary record or URL..."
+                required
+                minLength={10}
+                rows={4}
+                className="rounded-sm text-sm"
+                data-testid="textarea-report-details"
+              />
+            </div>
+
+            {!user && (
+              <div className="space-y-1.5">
+                <Label htmlFor="report-email" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Your Email (optional, for editorial follow-up)
+                </Label>
+                <Input
+                  id="report-email"
+                  type="email"
+                  value={reportEmail}
+                  onChange={(e) => setReportEmail(e.target.value)}
+                  placeholder="reader@example.com"
+                  className="rounded-sm"
+                />
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" className="rounded-sm" onClick={() => setReportOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className="rounded-sm text-xs font-semibold uppercase tracking-wider"
+                disabled={reportMutation.isPending || reportDetails.trim().length < 10}
+                data-testid="button-submit-report"
+              >
+                {reportMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />}
+                Submit to Review Desk
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Pin to Research Dossier Dialog */}
+      <Dialog open={pinOpen} onOpenChange={setPinOpen}>
+        <DialogContent className="sm:max-w-[460px] rounded-sm bg-card border-foreground/20">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl font-bold">
+              Pin Dispatch to Research Dossier
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Save this dispatch alongside an analyst note for Obsidian, Notion, CSV, or Print citation exports.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              pinMutation.mutate();
+            }}
+            className="space-y-4 mt-2"
+          >
+            {dossiers.length > 0 && (
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Existing Dossier
+                </Label>
+                <Select value={selectedDossierId} onValueChange={setSelectedDossierId}>
+                  <SelectTrigger className="rounded-sm">
+                    <SelectValue placeholder="Choose a dossier or create new below..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {dossiers.map((d) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        {d.title} ({d.items.length})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="new-dossier-title" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Or Start New Dossier
+              </Label>
+              <Input
+                id="new-dossier-title"
+                value={newDossierTitle}
+                onChange={(e) => {
+                  setNewDossierTitle(e.target.value);
+                  if (e.target.value.trim()) setSelectedDossierId("");
+                }}
+                placeholder="e.g. European Energy Sovereign Risk"
+                className="rounded-sm"
+                data-testid="input-pin-new-dossier"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="pin-note" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Analyst Synthesis Note
+              </Label>
+              <Textarea
+                id="pin-note"
+                value={pinNote}
+                onChange={(e) => setPinNote(e.target.value)}
+                placeholder="Why does this source matter? Note ownership, framing, or policy dates..."
+                rows={3}
+                className="rounded-sm text-sm"
+                data-testid="textarea-pin-note"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" className="rounded-sm" onClick={() => setPinOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" className="rounded-sm text-xs font-semibold uppercase tracking-wider" disabled={pinMutation.isPending} data-testid="button-confirm-pin-dossier">
+                {pinMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />}
+                Pin to Dossier
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Capture Excerpt Highlight Dialog */}
+      <Dialog open={highlightOpen} onOpenChange={setHighlightOpen}>
+        <DialogContent className="sm:max-w-[460px] rounded-sm bg-card border-foreground/20">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl font-bold">
+              Capture Attributed Excerpt
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Save a verbatim passage with source attribution for your Dossiers and account archive.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              highlightMutation.mutate();
+            }}
+            className="space-y-4 mt-2"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="quote-text" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Quoted Passage (min. 10 characters)
+              </Label>
+              <Textarea
+                id="quote-text"
+                value={quoteText}
+                onChange={(e) => setQuoteText(e.target.value)}
+                rows={3}
+                required
+                minLength={10}
+                className="rounded-sm text-sm font-reading"
+                data-testid="textarea-highlight-quote"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="highlight-note" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Context Note (optional)
+              </Label>
+              <Input
+                id="highlight-note"
+                value={highlightNote}
+                onChange={(e) => setHighlightNote(e.target.value)}
+                placeholder="e.g. Corroborated across Geneva annexes"
+                className="rounded-sm"
+                data-testid="input-highlight-note"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" className="rounded-sm" onClick={() => setHighlightOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" className="rounded-sm text-xs font-semibold uppercase tracking-wider" disabled={highlightMutation.isPending || quoteText.trim().length < 10} data-testid="button-save-highlight">
+                {highlightMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />}
+                Save Excerpt
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <NewsFooter />
     </div>

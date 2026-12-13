@@ -1,21 +1,31 @@
-import { Card, CardContent } from "@/components/ui/card";
-import { AlertCircle } from "lucide-react";
+import { Link } from "wouter";
+import { MainNav } from "@/components/MainNav";
+import { NewsFooter } from "@/components/NewsFooter";
+import { Button } from "@/components/ui/button";
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-gray-50">
-      <Card className="w-full max-w-md mx-4">
-        <CardContent className="pt-6">
-          <div className="flex mb-4 gap-2">
-            <AlertCircle className="h-8 w-8 text-red-500" />
-            <h1 className="text-2xl font-bold text-gray-900">404 Page Not Found</h1>
-          </div>
-
-          <p className="mt-4 text-sm text-gray-600">
-            Did you forget to add the page to the router?
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <MainNav />
+      <main className="flex-1 flex items-center justify-center px-4 py-20">
+        <div className="border border-border bg-card p-10 rounded-[2px] max-w-md w-full text-center space-y-4">
+          <p className="font-mono-tabular text-xs uppercase tracking-[0.18em] text-primary">
+            Error 404
           </p>
-        </CardContent>
-      </Card>
+          <h1 className="font-display text-3xl font-bold">Page Not Found</h1>
+          <p className="font-reading text-sm text-muted-foreground leading-relaxed">
+            The edition or archive address you requested does not exist or has moved.
+          </p>
+          <div className="pt-2">
+            <Link href="/">
+              <Button className="rounded-sm text-xs font-semibold uppercase tracking-wider px-6">
+                Return to À la Une
+              </Button>
+            </Link>
+          </div>
+        </div>
+      </main>
+      <NewsFooter />
     </div>
   );
 }

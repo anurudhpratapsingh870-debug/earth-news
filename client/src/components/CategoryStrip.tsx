@@ -1,62 +1,98 @@
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
-import { type Category } from "@shared/schema";
+import type { Category } from "@shared/schema";
 
 interface CategoryStripProps {
-  selectedCategoryId: string | null;
-  onSelect: (id: string | null, name: string | null) => void;
+  categories: Category[];
+  activeCategory: string;
+  onSelectCategory: (slug: string) => void;
+  activeTopic?: string;
+  onSelectTopic?: (topic: string) => void;
 }
 
-const TRENDING_TOPICS = [
-  "AI Regulation", "Climate Summit", "Tech Antitrust", "Inflation",
-  "Immigration", "Defense Budget", "Healthcare Reform", "Election 2026",
+const FEATURED_DOSSIERS = [
+  "AI Governance",
+  "Central Banks",
+  "Energy & Climate",
+  "Trade Tariffs",
+  "Public Health",
 ];
 
-export function CategoryStrip({ selectedCategoryId, onSelect }: CategoryStripProps) {
-  const { data: categories = [] } = useQuery({
-    queryKey: ["/api/categories"],
-    queryFn: api.categories.list,
-  });
-
+export function CategoryStrip({
+  categories,
+  activeCategory,
+  onSelectCategory,
+  activeTopic = "",
+  onSelectTopic,
+}: CategoryStripProps) {
   return (
-    <div className="border-b bg-background">
-      <div className="max-w-[1400px] mx-auto px-4">
-        <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide py-1.5">
+    <div className="border-b border-border bg-background">
+      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-4 h-11 overflow-x-auto scrollbar-hide">
+        {/* Desks */}
+        <div className="flex items-center gap-1 shrink-0" role="tablist" aria-label="Editorial desks">
           <button
-            onClick={() => onSelect(null, null)}
-            className={`flex-shrink-0 px-3 py-1 text-xs font-semibold rounded transition-colors ${
-              selectedCategoryId === null
-                ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                : "text-muted-foreground hover:text-foreground hover:bg-secondary"
+            type="button"
+            role="tab"
+            aria-selected={!activeCategory && !activeTopic}
+            onClick={() => {
+              onSelectCategory("");
+              onSelectTopic?.("");
+            }}
+            className={`px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.09em] transition-colors border-b-2 ${
+              !activeCategory && !activeTopic
+                ? "border-foreground text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
-            data-testid="category-all"
           >
-            All
+            All Desks
           </button>
-          {(categories as Category[]).map((cat: Category) => (
-            <button
-              key={cat.id}
-              onClick={() => onSelect(cat.id, cat.name)}
-              className={`flex-shrink-0 px-3 py-1 text-xs font-medium rounded transition-colors ${
-                selectedCategoryId === cat.id
-                  ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                  : "text-muted-foreground hover:text-foreground hover:bg-secondary"
-              }`}
-              data-testid={`category-${cat.slug}`}
-            >
-              {cat.name}
-            </button>
-          ))}
-          <div className="flex-shrink-0 w-px h-4 bg-border mx-1" />
-          {TRENDING_TOPICS.map((topic) => (
-            <button
-              key={topic}
-              className="flex-shrink-0 px-3 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-secondary rounded transition-colors"
-            >
-              {topic}
-            </button>
-          ))}
+          {categories.map((cat) => {
+            const isSelected = activeCategory === cat.slug || activeCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => {
+                  onSelectTopic?.("");
+                  onSelectCategory(isSelected ? "" : cat.slug);
+                }}
+                className={`px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.09em] transition-colors border-b-2 ${
+                  isSelected
+                    ? "border-primary text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {cat.name}
+              </button>
+            );
+          })}
         </div>
+
+        {/* Active Dossiers / Topics */}
+        {onSelectTopic && (
+          <div className="hidden xl:flex items-center gap-2 shrink-0 pl-4 border-l border-border">
+            <span className="text-[10px] font-mono-tabular uppercase tracking-wider text-muted-foreground">
+              Dossiers:
+            </span>
+            {FEATURED_DOSSIERS.map((topic) => {
+              const selected = activeTopic.toLowerCase() === topic.toLowerCase();
+              return (
+                <button
+                  key={topic}
+                  type="button"
+                  onClick={() => onSelectTopic(selected ? "" : topic)}
+                  className={`px-2 py-0.5 text-[11px] font-medium border transition-colors rounded-[2px] ${
+                    selected
+                      ? "bg-foreground text-background border-foreground"
+                      : "border-border text-muted-foreground hover:text-foreground hover:border-foreground/40"
+                  }`}
+                >
+                  {topic}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

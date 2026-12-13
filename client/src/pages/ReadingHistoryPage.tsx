@@ -1,120 +1,124 @@
+import { useState } from "react";
+import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { MainNav } from "@/components/MainNav";
-import { useState } from "react";
-import { Link } from "wouter";
-import { Clock, Shield, BookOpen, ChevronRight } from "lucide-react";
-import type { ArticleWithDetails, ReadingHistoryEntry } from "@shared/schema";
+import { NewsFooter } from "@/components/NewsFooter";
+import { AuthModal } from "@/components/AuthModal";
+import { BiasChip } from "@/components/BiasBar";
+import { parseDateSafe } from "@shared/editorial-utils";
+import { format } from "date-fns";
+import { History, Scale } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function ReadingHistoryPage() {
-  const { user } = useAuth();
-  const [searchQuery, setSearchQuery] = useState("");
+  const { user, isLoading: authLoading } = useAuth();
+  const [authOpen, setAuthOpen] = useState(false);
 
-  const { data: history, isLoading } = useQuery<(ReadingHistoryEntry & { article: ArticleWithDetails })[]>({
+  const { data: entries = [], isLoading } = useQuery({
     queryKey: ["reading-history"],
-    queryFn: () => api.history(50),
+    queryFn: () => api.history(40),
     enabled: !!user,
   });
 
-  if (!user) {
-    return (
-      <div className="min-h-screen bg-background">
-        <MainNav onSearch={setSearchQuery} searchQuery={searchQuery} />
-        <div className="max-w-4xl mx-auto px-4 py-16 text-center">
-          <Shield className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
-          <h1 className="text-3xl font-bold mb-2">Reading History</h1>
-          <p className="text-muted-foreground mb-6">Sign in to see your reading history</p>
-        </div>
-      </div>
-    );
-  }
-
-  const formatTimeAgo = (date: Date | string) => {
-    const d = new Date(date);
-    const now = new Date();
-    const diffMs = now.getTime() - d.getTime();
-    const diffMinutes = Math.floor(diffMs / 60000);
-    if (diffMinutes < 1) return "Just now";
-    if (diffMinutes < 60) return `${diffMinutes}m ago`;
-    const diffHours = Math.floor(diffMinutes / 60);
-    if (diffHours < 24) return `${diffHours}h ago`;
-    const diffDays = Math.floor(diffHours / 24);
-    if (diffDays < 7) return `${diffDays}d ago`;
-    return d.toLocaleDateString();
-  };
-
   return (
-    <div className="min-h-screen bg-background">
-      <MainNav onSearch={setSearchQuery} searchQuery={searchQuery} />
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <MainNav />
 
-      <div className="max-w-4xl mx-auto px-4 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold flex items-center gap-3">
-            <Clock className="w-8 h-8 text-primary" />
-            Reading History
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            Articles you've recently read
-          </p>
-        </div>
+      <main className="flex-1 max-w-[1100px] w-full mx-auto px-4 sm:px-6 pt-8 pb-14">
+        <header className="broadsheet-double-rule mb-8 pb-5 border-b border-border flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-mono-tabular uppercase tracking-[0.16em] text-primary">
+              <History className="w-3.5 h-3.5" /> Chronological Record
+            </p>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.02em]">
+              Reading Ledger
+            </h1>
+          </div>
+          {user && (
+            <Link href="/my-bias">
+              <Button variant="outline" size="sm" className="rounded-sm text-xs gap-1.5 bg-card">
+                <Scale className="w-3.5 h-3.5" /> Inspect Media Diet
+              </Button>
+            </Link>
+          )}
+        </header>
 
-        {isLoading ? (
-          <div className="space-y-4">
-            {[1,2,3,4,5].map(i => (
-              <div key={i} className="h-20 bg-muted animate-pulse rounded-xl" />
+        {authLoading ? (
+          <Skeleton className="h-48 w-full rounded-sm" />
+        ) : !user ? (
+          <div className="border border-border bg-card p-10 rounded-[2px] text-center max-w-lg mx-auto space-y-4">
+            <History className="w-8 h-8 mx-auto text-primary" />
+            <h2 className="font-display text-2xl font-bold">Sign in to track your reading ledger</h2>
+            <p className="text-sm font-reading text-muted-foreground">
+              Every Story Hub you read is recorded privately so you can revisit reporting and audit
+              your political spectrum balance.
+            </p>
+            <Button
+              onClick={() => setAuthOpen(true)}
+              className="rounded-sm text-xs font-semibold uppercase tracking-wider px-6"
+            >
+              Sign In or Subscribe
+            </Button>
+          </div>
+        ) : isLoading ? (
+          <div className="space-y-3">
+            {[1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-20 w-full rounded-sm" />
             ))}
           </div>
-        ) : !history || history.length === 0 ? (
-          <div className="bg-muted rounded-xl p-12 text-center">
-            <BookOpen className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-            <h2 className="text-xl font-semibold mb-2">No reading history yet</h2>
-            <p className="text-muted-foreground mb-4">Start reading articles to build your history</p>
+        ) : entries.length === 0 ? (
+          <div className="border border-border bg-card p-12 rounded-[2px] text-center max-w-lg mx-auto space-y-4">
+            <h2 className="font-display text-2xl font-bold">No reading history recorded yet</h2>
+            <p className="text-sm font-reading text-muted-foreground">
+              Once you read articles on Le Témoin, they appear chronologically here.
+            </p>
             <Link href="/">
-              <span className="text-primary font-medium hover:underline cursor-pointer">Browse articles →</span>
+              <Button className="rounded-sm text-xs font-semibold uppercase tracking-wider">
+                Read Today’s Edition
+              </Button>
             </Link>
           </div>
         ) : (
-          <div className="space-y-3">
-            {history.map((entry, i) => (
-              <Link key={entry.id || i} href={`/article/${entry.article.id}`}>
-                <div className="bg-card border rounded-xl p-4 hover:shadow-md transition-shadow cursor-pointer group">
-                  <div className="flex gap-4">
-                    {entry.article.heroImageUrl && (
-                      <img 
-                        src={entry.article.heroImageUrl} 
-                        alt="" 
-                        className="w-20 h-16 rounded-lg object-cover flex-shrink-0"
-                      />
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-semibold text-sm line-clamp-2 group-hover:text-primary transition-colors">
-                        {entry.article.title}
-                      </h3>
-                      <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground">
-                        <span className="font-medium">{entry.article.publisher?.name}</span>
-                        <span>·</span>
-                        {entry.article.bias && (
-                          <span className={`px-1.5 py-0.5 rounded font-bold ${
-                            entry.article.bias === "left" ? "bg-blue-500/10 text-blue-500" :
-                            entry.article.bias === "center" ? "bg-violet-500/10 text-violet-500" :
-                            "bg-red-500/10 text-red-500"
-                          }`}>
-                            {entry.article.bias.toUpperCase()}
-                          </span>
-                        )}
-                        <span>·</span>
-                        <span>{formatTimeAgo(entry.readAt)}</span>
-                      </div>
+          <div className="divide-y divide-border border border-border bg-card rounded-[2px]">
+            {entries.map((entry) => {
+              const readDate = parseDateSafe(entry.readAt);
+              return (
+                <Link
+                  key={entry.id}
+                  href={`/article/${entry.article.id}`}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 hover:bg-muted/40 transition-colors"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-semibold text-foreground">
+                        {entry.article.publisher?.name}
+                      </span>
+                      <BiasChip bias={entry.article.bias} size="xs" />
+                      {entry.article.categories?.[0] && (
+                        <span className="text-[10px] uppercase tracking-wider text-primary font-bold">
+                          {entry.article.categories[0].name}
+                        </span>
+                      )}
                     </div>
-                    <ChevronRight className="w-5 h-5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0 mt-2" />
+                    <h2 className="font-display text-lg font-bold leading-snug text-foreground">
+                      {entry.article.title}
+                    </h2>
                   </div>
-                </div>
-              </Link>
-            ))}
+                  <div className="shrink-0 font-mono-tabular text-xs text-muted-foreground">
+                    {readDate ? format(readDate, "dd MMM yyyy · HH:mm") : "Recently"}
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )}
-      </div>
+      </main>
+
+      <AuthModal open={authOpen} onOpenChange={setAuthOpen} />
+      <NewsFooter />
     </div>
   );
 }

@@ -1,0 +1,8 @@
+{
+  "name": "NewsHub",
+  "description": "Professional news platform delivering credible, bias-transparent journalism from multiple publishers worldwide",
+  "permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

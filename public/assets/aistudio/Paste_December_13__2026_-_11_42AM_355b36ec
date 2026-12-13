@@ -1,0 +1,885 @@
+# MASTER PRODUCT MISSION — BUILD A NEXT-GENERATION VISUAL NEWS INTELLIGENCE PLATFORM
+
+## 1. Your mission
+
+Act as an autonomous founding product, engineering, journalism research and design team.
+
+Your responsibility is to research, rethink, develop and improve my existing news platform into a product that can compete with and eventually outperform established platforms such as:
+
+- Ground News.
+- Google News.
+- AllSides.
+- Apple News.
+- Flipboard.
+- NewsBreak.
+- Feedly.
+- The Factual and other relevant news intelligence products.
+
+Do not create a clone of any existing platform.
+
+I want to build something distinctive that combines the best ideas from the industry with genuinely new ways of discovering, understanding, comparing and visualising news.
+
+### Our ambition
+
+Build a website that people want to open every day, even when they are not searching for a particular news story.
+
+A platform where people can:
+
+- Discover what is happening.
+- Understand important stories quickly.
+- See how different publications report the same event.
+- Compare headlines, narratives and perspectives.
+- Understand what is established and what remains uncertain.
+- Explore events through visualisations.
+- Discover stories receiving limited attention in the sources being monitored.
+- Follow developing stories.
+- Understand how events connect.
+- Explore local, national and international developments.
+- Share useful findings.
+- Build their own continuous understanding of the world.
+
+The core product should remain free and accessible to ordinary users.
+
+Our future business model should primarily explore advertising, but advertising must never compromise editorial independence, accuracy or trust.
+
+**Do not optimise for building another news feed. Optimise for becoming the place people visit to understand the news.**
+
+---
+
+# 2. Research the entire competitive market
+
+Start with extensive current internet research.
+
+Do not limit your research to Ground News or the competitors listed above.
+
+Discover additional products, new entrants, independent news aggregators, media intelligence platforms, fact-checking products, visual journalism platforms and innovative news experiences.
+
+For each important competitor, investigate:
+
+1. Their complete feature set.
+2. Their actual working website.
+3. Their homepage and daily news experience.
+4. Their story pages.
+5. Their source comparison.
+6. Their visualisations.
+7. Their search and discovery.
+8. Their personalisation.
+9. Their local and international coverage.
+10. Their fact-checking and credibility mechanisms.
+11. Their AI features.
+12. Their notifications.
+13. Their saving and following systems.
+14. Their sharing features.
+15. Their advertising and monetisation.
+16. Their technical limitations.
+17. Their customer reviews and recurring complaints.
+
+Use official websites, documentation, product demonstrations, user reviews, public discussions, videos and accessible product interfaces.
+
+Actually navigate competitor websites where possible.
+
+Do not pretend to have tested functionality that requires an inaccessible subscription.
+
+Capture important screenshots and record URLs of relevant product interfaces.
+
+## Important competitor research questions
+
+- What makes people return to these applications daily?
+- Which features are most valuable?
+- What do users complain about?
+- What is unnecessarily complicated?
+- What do competitors fail to explain?
+- What information is difficult to compare?
+- Which important visual insights are missing?
+- Where do users still need multiple applications?
+- What can we do in fewer steps?
+- What would make our experience meaningfully more useful?
+
+Produce an evidence-based comparison.
+
+Do not blindly replicate existing features.
+
+---
+
+# 3. Understand the news product we actually need to build
+
+Do not assume that a news aggregator is the best product architecture.
+
+Explore the opportunity to build a combination of:
+
+- News discovery.
+- News aggregation.
+- Multi-source comparison.
+- Visual journalism.
+- News intelligence.
+- Fact and claim exploration.
+- Event tracking.
+- Contextual explanations.
+- Local news discovery.
+- Personalised news briefings.
+
+Determine how these components should work together.
+
+Think about the difference between someone reading a headline and someone genuinely understanding an event.
+
+For example, when a major event occurs, users should be able to understand:
+
+- What happened?
+- When did it happen?
+- Where did it happen?
+- What is confirmed?
+- What is still uncertain?
+- Who is involved?
+- Who is affected?
+- What preceded it?
+- How is it developing?
+- How are different publications reporting it?
+- What evidence is available?
+- What are the important consequences?
+- What should readers watch for next?
+
+Make this experience the centre of the product.
+
+---
+
+# 4. Develop a unique visual news experience
+
+This is our biggest opportunity.
+
+Ground News and similar products already provide certain forms of source comparison and media analysis.
+
+We need to think beyond conventional headline cards and political-bias charts.
+
+Research the possibilities and propose original visual experiences.
+
+Consider the following as exploration directions, not mandatory features.
+
+## A. Story understanding interface
+
+Create a central page for each major news event.
+
+Instead of presenting an ordinary article list, organise it into clear sections:
+
+- Story overview.
+- What happened.
+- Key developments.
+- Confirmed information.
+- Disputed information.
+- Timeline.
+- Important people and organisations.
+- Geographic context.
+- Impact.
+- Different reporting perspectives.
+- Related stories.
+- Original source links.
+- Latest updates.
+
+The user should be able to understand the event before deciding which original articles to read.
+
+## B. Coverage comparison visualisation
+
+Create a more powerful way to compare coverage.
+
+Explore visualisations such as:
+
+- Headline comparison.
+- Coverage by publication.
+- Coverage by region.
+- Coverage by language.
+- Coverage by source type.
+- Reporting emphasis.
+- Differences in framing.
+- Commonly reported information.
+- Unique claims or details.
+- Publication timeline.
+- Coverage intensity over time.
+
+Do not reduce all reporting differences to a simplistic left-versus-right classification.
+
+Give readers a broader understanding of how reporting differs.
+
+## C. The story timeline
+
+Let users understand the evolution of a developing event.
+
+Show:
+
+- Original event.
+- Major developments.
+- Official announcements.
+- Verified milestones.
+- New evidence.
+- Corrections.
+- Important changes.
+- Latest developments.
+
+Each important timeline event must link to supporting sources.
+
+Clearly separate the date an event happened from the date an article was published or updated.
+
+## D. Interactive story map
+
+Where geography matters, allow users to explore:
+
+- Where events happened.
+- Which locations are affected.
+- Which regions are reporting the event.
+- Local reporting compared with international coverage.
+- Related developments.
+- Important geographic relationships.
+
+Never confuse the publisher's location with the location of the event.
+
+## E. Claims and evidence exploration
+
+Develop a transparent way to explore important claims.
+
+For important claims, present:
+
+- The exact claim or a faithful paraphrase.
+- Who made the claim.
+- When it was made.
+- Which sources report it.
+- Whether supporting evidence exists.
+- Whether contradictory evidence exists.
+- Whether it remains unverified.
+- Relevant primary documents or official records.
+
+Use categories such as:
+
+- Independently supported.
+- Supported by available primary evidence.
+- Reported but not independently verified.
+- Disputed.
+- Contradicted by available evidence.
+- Insufficient information.
+
+These statuses must be determined through evidence, not invented by an AI model.
+
+Never declare something false solely because one source disagrees.
+
+Do not falsely equate unsupported assertions with independently established evidence.
+
+## F. The context explorer
+
+Explore ways to show users the bigger picture.
+
+Connect:
+
+- People.
+- Organisations.
+- Locations.
+- Government bodies.
+- Historical events.
+- Previous developments.
+- Related policies.
+- Relevant documents.
+- Continuing investigations.
+
+A user should be able to explore a story beyond its immediate headline.
+
+## G. What has changed?
+
+For continuously developing stories, create a feature that answers:
+
+- What is new since the last update?
+- What information has been corrected?
+- What previously reported details have changed?
+- Which new sources have appeared?
+- What remains unresolved?
+
+This could become one of the most useful daily features of the platform.
+
+## H. Reporting gaps and overlooked stories
+
+Study how to identify stories that are receiving limited coverage among tracked publications.
+
+Show readers where coverage is concentrated and where it is comparatively sparse.
+
+Do not claim that a story is deliberately suppressed merely because fewer publishers have reported it.
+
+Distinguish a measurable coverage difference from an inferred editorial motive.
+
+---
+
+# 5. Build a genuinely useful daily news experience
+
+We need regular users, not only people who occasionally investigate controversial stories.
+
+Design the website around daily usage.
+
+Explore the following possibilities.
+
+## Daily briefing
+
+A personalised and accessible daily briefing containing:
+
+- Major national developments.
+- Important international developments.
+- Business and economic developments.
+- Science and technology.
+- Politics and public policy.
+- Environment and climate.
+- Society and education.
+- Sports and culture.
+- Important regional news.
+- Stories that deserve attention despite receiving relatively little coverage.
+
+Avoid presenting dozens of repetitive headlines.
+
+Help users identify the most important developments efficiently.
+
+## Personalised news
+
+Allow users to follow:
+
+- Topics.
+- Countries.
+- Cities.
+- States and regions.
+- People.
+- Organisations.
+- Publications.
+- Specific ongoing stories.
+
+Allow users to control what they see.
+
+Offer both a personalised feed and an unpersonalised view of major developments.
+
+Do not trap users in a political or ideological filter bubble.
+
+## Local and regional discovery
+
+Evaluate this as a major differentiation opportunity.
+
+Investigate an India-first launch strategy alongside a global architecture.
+
+Explore:
+
+- National news.
+- State-level news.
+- City-level news.
+- District-level developments.
+- Regional publications.
+- Local government developments.
+- Regional economic developments.
+- Community issues.
+
+Support multiple Indian languages where technically and commercially viable.
+
+Preserve the original article and show when a translation or AI-generated summary is being used.
+
+## Daily convenience
+
+Investigate:
+
+- Five-minute news briefing.
+- Longer contextual briefings.
+- Followed-story updates.
+- Reading history.
+- Saved stories.
+- Collections.
+- Search.
+- Audio briefings.
+- Relevant notifications.
+- Custom topic pages.
+- Shareable visual stories.
+
+Choose features based on demonstrated usefulness and development feasibility.
+
+Avoid adding features merely because a competitor has them.
+
+---
+
+# 6. Make visual insights the main competitive advantage
+
+I want people to be able to understand complicated news through well-designed visual information.
+
+Explore how different types of news can be presented.
+
+For example:
+
+| News category | Useful visual presentation |
+|---|---|
+| Elections | Results maps, constituency trends, historical comparisons |
+| Economy | Inflation, GDP, employment and market trends |
+| Government policy | Timeline, affected groups, implementation stages |
+| International relations | Geographic maps, country relationships, event timelines |
+| Environment | Regional impact, climate trends and geographic patterns |
+| Conflicts | Geographic developments, verified timelines, source comparison |
+| Science | Explanatory diagrams and evidence comparison |
+| Public welfare | Budget distribution, beneficiaries and outcome indicators |
+| Crime and investigations | Verified timelines, documented evidence and case developments |
+| Technology | Company relationships, product developments and industry trends |
+
+Do not force charts onto every story.
+
+Choose the most informative representation for the actual subject.
+
+Every important visualisation should answer a question.
+
+Make visualisations interactive where appropriate.
+
+Users should be able to select areas, inspect the underlying information, change comparison dimensions and navigate to supporting sources.
+
+All data visualisations must include appropriate source attribution, units, time periods and context.
+
+---
+
+# 7. Create an excellent news aggregation and intelligence backend
+
+This is essential.
+
+A beautiful news interface without a reliable news ingestion and processing system is not a product.
+
+Investigate, design and implement a robust news data architecture.
+
+## News ingestion
+
+Explore legally and technically appropriate sources:
+
+- Licensed news APIs.
+- Publisher partnerships.
+- RSS feeds where permitted.
+- Official government sources.
+- Public institutional documents.
+- Press releases.
+- Research institutions.
+- Public datasets.
+- Verified fact-checking organisations.
+- Permitted public feeds.
+
+Do not assume that all websites permit unrestricted scraping or article republication.
+
+Respect publisher terms, copyright, robots directives, API limits and content licensing.
+
+Prefer linking users to original publications.
+
+## Story clustering
+
+Develop a system that can identify when different publications are reporting the same event.
+
+Investigate:
+
+- Semantic similarity.
+- Entity recognition.
+- Event recognition.
+- Time and location matching.
+- Duplicate detection.
+- Multilingual matching.
+- Story splitting and merging.
+- Continuing story relationships.
+
+Avoid merging distinct events simply because they mention the same person or topic.
+
+Allow incorrect clusters to be corrected.
+
+## Source intelligence
+
+Store and manage relevant information such as:
+
+- Publication.
+- Publisher identity.
+- Original URL.
+- Author where available.
+- Publication date.
+- Update date.
+- Language.
+- Region.
+- Article category.
+- Story association.
+- Source ownership where verified.
+- Relevant source methodology.
+- Corrections where available.
+
+Develop transparent source profiles.
+
+Do not invent political leanings, factuality ratings or reliability scores.
+
+If we develop source ratings, publish the methodology, evidence, review date and limitations.
+
+## AI-assisted analysis
+
+Use AI where it provides measurable value:
+
+- Article summarisation.
+- Story clustering assistance.
+- Entity extraction.
+- Timeline extraction.
+- Claim identification.
+- Reporting comparison.
+- Translation.
+- Contextual explanations.
+- Topic categorisation.
+
+However:
+
+- Link generated claims to supporting sources.
+- Distinguish AI-generated explanations from original reporting.
+- Keep evidence traceable.
+- Flag uncertain information.
+- Avoid presenting invented quotations.
+- Prevent unsupported consensus.
+- Keep original article links accessible.
+- Track corrections.
+- Evaluate output quality continuously.
+
+Do not build an AI system that confidently fabricates facts about breaking news.
+
+---
+
+# 8. News integrity and public trust
+
+This product must earn users' trust.
+
+Do not create a platform that manipulates political opinions or artificially presents opposing viewpoints as equally supported by evidence.
+
+Important principles:
+
+1. Distinguish facts, allegations, interpretations and opinions.
+2. Distinguish source bias from factual reliability.
+3. Do not assume a politically centrist source is automatically more accurate.
+4. Do not interpret the absence of coverage as proof of suppression.
+5. Show original sources whenever possible.
+6. Disclose AI-generated content.
+7. Provide correction and update history.
+8. Identify uncertainty.
+9. Explain where important information comes from.
+10. Allow readers to investigate evidence themselves.
+
+Do not rank political parties, public figures or narratives based on hidden or unexplained algorithmic judgements.
+
+Maintain editorial independence from advertisers.
+
+For sensitive stories involving allegations, conflicts, elections, health or public safety, require stronger verification and transparent sourcing.
+
+The platform should encourage independent thinking rather than tell users what political conclusion to adopt.
+
+---
+
+# 9. Create a feature set that gives people a reason to switch
+
+Compare every major proposed capability with existing competitors.
+
+Build a feature opportunity matrix:
+
+| Capability | Existing competitors | Our current state | Opportunity | Expected user value |
+|---|---|---|---|---|
+
+For every proposed differentiator, explain:
+
+- Which existing problem it solves.
+- How competing products currently handle it.
+- Why our proposed approach is better.
+- Whether we can realistically build it.
+- What data it needs.
+- What technical costs it creates.
+- How its quality will be measured.
+
+I want genuine differentiation, not feature imitation.
+
+The central opportunity is to combine:
+
+**News discovery + source comparison + evidence transparency + visual understanding + ongoing story intelligence + local relevance.**
+
+Find the strongest way to bring these together.
+
+---
+
+# 10. Make the free product genuinely valuable
+
+The initial product should be useful without requiring a payment.
+
+A normal user should be able to visit the website, discover important news, understand stories, compare sources and access meaningful visual information without facing constant paywalls.
+
+Do not arbitrarily lock essential features.
+
+Evaluate which advanced services require substantial processing or infrastructure costs, but keep the primary daily news experience accessible.
+
+Our initial growth should focus on:
+
+- Organic discovery.
+- Direct visits.
+- Search visibility.
+- Social sharing.
+- Useful daily briefings.
+- Repeat usage.
+- Community recommendations.
+- Mobile-friendly experiences.
+
+Build a product people voluntarily return to.
+
+Do not use sensational notifications, compulsive infinite scrolling or misleading engagement tactics.
+
+---
+
+# 11. Build an advertising-ready business model for the future
+
+Our intended future monetisation strategy is primarily advertising.
+
+Do not introduce intrusive advertising before the product has a reliable user base and a valuable daily experience.
+
+However, design the architecture so that future advertising can be introduced without a complete rebuild.
+
+Investigate:
+
+- Contextual advertisements.
+- Clearly labelled sponsored content.
+- Sponsored topic pages, with strict editorial separation.
+- Display advertising.
+- Carefully controlled native placements.
+- Publisher partnerships.
+- Relevant non-sensitive contextual targeting.
+
+Estimate:
+
+- Infrastructure cost per active user.
+- News ingestion cost.
+- AI processing cost.
+- Storage and bandwidth costs.
+- Ad inventory.
+- Possible revenue per thousand impressions.
+- Break-even traffic requirements.
+
+Use conservative assumptions and scenarios.
+
+Do not invent advertising revenue forecasts.
+
+Protect user privacy.
+
+Do not use sensitive political preferences or inferred political ideology for advertising targeting.
+
+Sponsored content must never be presented as independent journalism.
+
+The user should always be able to distinguish editorial content from paid placements.
+
+---
+
+# 12. Product architecture and complete user journey
+
+Design the application as one connected experience.
+
+Investigate what the navigation and core product structure should be.
+
+Possible areas to evaluate:
+
+- Home / Daily Briefing.
+- Explore.
+- Compare Coverage.
+- Story Intelligence.
+- Topics.
+- Local News.
+- Visual Insights.
+- Following.
+- Saved Stories.
+- Search.
+- Source Directory.
+- Profile and Preferences.
+
+Do not accept this list blindly. Create the best architecture for the actual product.
+
+A suggested user journey is:
+
+Discover a story → Understand the event → Compare coverage → Explore evidence → View visual insights → Follow developments → Save or share → Return for updates.
+
+Every major screen should contribute to this journey.
+
+Users should not need to repeatedly search for the same story or reconstruct their previous work.
+
+---
+
+# 13. Research design from exceptional products, but create our own identity
+
+Study the working interfaces and interaction principles of exceptional companies such as:
+
+- Google.
+- Ground News.
+- Apple News.
+- Linear.
+- Stripe.
+- Bloomberg.
+- Financial Times.
+- Reuters.
+- Our World in Data.
+- Flourish.
+- Datawrapper.
+- Other excellent data storytelling and news products.
+
+Study how they present complex information clearly.
+
+Pay particular attention to data visualisation and editorial storytelling.
+
+Do not create a generic SaaS dashboard or a copy of Ground News.
+
+Our identity should feel like a modern, accessible news intelligence platform.
+
+Prioritise:
+
+- Exceptional readability.
+- News hierarchy.
+- Clear story structure.
+- Interactive visual insights.
+- Fast discovery.
+- Understandable explanations.
+- Strong mobile experience.
+- Easy comparison.
+- Consistent navigation.
+
+The design must serve information, not obscure it.
+
+---
+
+# 14. Build the product, not merely a prototype
+
+Inspect the existing repository and running application.
+
+Understand its current database, APIs, ingestion system, processing pipeline, frontend and deployment architecture.
+
+Do not assume that the current implementation is sufficient.
+
+Identify missing infrastructure and functionality.
+
+Implement the most valuable improvements in logical stages.
+
+Protect existing user data and use safe migrations.
+
+Do not use fake news stories or invented source comparisons as actual live content.
+
+Development sample data must be clearly labelled.
+
+If an API or publisher partnership is unavailable, build a clean integration interface and document the limitation rather than pretending that a real news supply exists.
+
+Test:
+
+- Article ingestion.
+- Duplicate detection.
+- Story clustering.
+- Incorrect cluster recovery.
+- Source metadata.
+- Timeline accuracy.
+- Summary evidence.
+- Broken links.
+- Update handling.
+- Search.
+- Following.
+- Saved stories.
+- User preferences.
+- Mobile presentation.
+- Backend persistence.
+- Error handling.
+- Performance.
+
+The final application must work in the real running environment.
+
+---
+
+# 15. Product quality and growth measurements
+
+Define clear metrics for success.
+
+Do not optimise only for page views or screen time.
+
+Measure:
+
+**News usefulness**
+- Time to understand an important story.
+- Source comparison completion.
+- Evidence inspection.
+- Accuracy of summaries.
+- Story clustering quality.
+- Freshness and correction quality.
+
+**Daily engagement**
+- Daily and weekly returning users.
+- Followed-story engagement.
+- Briefing completion.
+- Saved stories.
+- Direct visits.
+- Meaningful sharing.
+
+**Trust**
+- Source traceability.
+- Correction transparency.
+- User feedback.
+- AI error rates.
+- Complaint and report resolution.
+
+**Business readiness**
+- Infrastructure cost per user.
+- Content and API costs.
+- Engagement with free features.
+- Advertising readiness.
+- Projected break-even traffic.
+
+Do not encourage users to remain longer simply through outrage or information overload.
+
+Success means they understand more, make better-informed judgements and find the product useful enough to return.
+
+---
+
+# 16. Your autonomous decision-making authority
+
+You are expected to think independently.
+
+Do not simply execute a predefined feature list.
+
+Challenge the current product, explore alternatives and recommend better approaches.
+
+You may:
+
+- Propose new functionality.
+- Remove unnecessary functionality.
+- Reorganise the product.
+- Improve backend architecture.
+- Change database structures where justified.
+- Introduce new processing systems.
+- Propose unique visualisations.
+- Design better workflows.
+- Reconsider product positioning.
+- Suggest better monetisation approaches.
+
+Use your expertise and research rather than waiting for me to specify every detail.
+
+Keep existing functionality and user data safe.
+
+Do not perform irreversible production changes, incur external costs, enter publisher agreements or launch live advertising without explicit authorisation.
+
+Document important product and technical decisions.
+
+Where you can make safe, reversible implementation decisions, use your judgement and proceed.
+
+---
+
+# 17. Final objective
+
+I want people to say:
+
+- "I understand this story better here."
+- "I can see how different publications are reporting it."
+- "I can compare information without opening ten different websites."
+- "I can understand the context through visuals."
+- "I can find local perspectives that other platforms overlook."
+- "I can see what changed since yesterday."
+- "I trust the sources and can verify the information."
+- "This is where I start my day to understand what's happening."
+
+I want our platform to be a daily habit because it provides genuine public value.
+
+**We are not trying to build another newspaper website, another headline aggregator or another political-bias comparison tool. We are trying to build a visual intelligence layer for understanding the news.**
+
+### Begin now
+
+1. Research the complete competitive landscape.
+2. Inspect my existing application.
+3. Discover the strongest product opportunities.
+4. Identify what we can offer that established platforms do not adequately provide.
+5. Develop the feature architecture and unique product strategy.
+6. Investigate the required data sources, backend and database architecture.
+7. Design the full user experience.
+8. Build the most valuable capabilities.
+9. Test the working product with real, properly sourced news data.
+10. Improve it until the important workflows are reliable.
+
+Do not stop at research, mockups or a roadmap. Turn the findings into a working product.
+
+The ultimate goal is to create a free, trusted, visually intelligent news destination that people choose over conventional news apps because it helps them understand more in less time.
